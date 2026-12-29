@@ -7,6 +7,7 @@ members = [
     "set",
     "queue",
     "stack",
+    "utils",
 ]
 
 [workspace.package]
@@ -19,6 +20,7 @@ repository = "https://github.com/Karelaking/ts-collections.git"
 napi = { version = "3.18.0", default-features = false, features = ["napi8"] }
 napi-derive = "3.9.0"
 napi-build = "2.8.0"
+rustc-hash = "2.1.5"
 ts-collections-core = { path = "core" }
 
 [profile.release]

@@ -9,3 +9,4 @@ crate-type = ["rlib"]
 
 [dependencies]
 napi = { workspace = true }
+rustc-hash = { workspace = true }

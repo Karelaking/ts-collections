@@ -270,6 +270,7 @@ name = "ts-collections-core"
 version = "1.0.1"
 dependencies = [
  "napi",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -289,6 +290,7 @@ dependencies = [
  "napi",
  "napi-build",
  "napi-derive",
+ "rustc-hash",
  "ts-collections-core",
 ]
 
@@ -309,11 +311,22 @@ dependencies = [
  "napi",
  "napi-build",
  "napi-derive",
+ "rustc-hash",
  "ts-collections-core",
 ]
 
 [[package]]
 name = "ts-collections-stack"
+version = "1.0.1"
+dependencies = [
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "ts-collections-core",
+]
+
+[[package]]
+name = "ts-collections-utils"
 version = "1.0.1"
 dependencies = [
  "napi",

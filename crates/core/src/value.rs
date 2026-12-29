@@ -1,14 +1,15 @@
-//! Lossless JavaScript value storage for NAPI-RS collections.
+//! Lossless, compact JavaScript value storage for NAPI-RS collections.
 //!
-//! Primitives (`undefined`, `null`, `boolean`, `number`, `string`, `bigint`) are
-//! stored directly in Rust with zero N-API reference overhead. Non-primitives
-//! (`object`, `array`, `function`, `symbol`, `Date`, etc.) are held via a
-//! reference-counted `napi_ref` guarded by an env cleanup hook so teardown is
-//! always memory-safe.
+//! Layout notes (64-bit platforms):
+//! - `BigIntValue` is boxed (`Box<BigIntValue>`, 8 bytes) and UTF-16 strings use
+//!   `Box<[u16]>` (16 bytes), shrinking `StoredValue` from 40 bytes to 24 bytes.
+//! - Short strings (<= 128 UTF-16 code units) are read in a single N-API call
+//!   via a stack buffer.
+//! - `env_alive_flag` uses a single-slot thread-local cache to avoid `HashMap`
+//!   lookups on the hot path.
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::hash::{Hash, Hasher};
 use std::ptr;
@@ -16,18 +17,20 @@ use std::rc::Rc;
 
 use napi::bindgen_prelude::Unknown;
 use napi::{sys, Env, Error, JsValue, Result, Status};
+use rustc_hash::FxHashMap;
 
 use crate::error::check_napi;
 
 const CANONICAL_NAN_BITS: u64 = 0x7ff8_0000_0000_0000;
+const SHORT_STRING_BUF_LEN: usize = 128;
 
 thread_local! {
-    static ENV_ALIVE_FLAGS: RefCell<HashMap<usize, Rc<Cell<bool>>>> = RefCell::new(HashMap::new());
+    static LAST_ENV_FLAG: RefCell<Option<(usize, Rc<Cell<bool>>)>> = const { RefCell::new(None) };
+    static ENV_ALIVE_FLAGS: RefCell<FxHashMap<usize, Rc<Cell<bool>>>> = RefCell::new(FxHashMap::default());
 }
 
 unsafe extern "C" fn env_cleanup_cb(arg: *mut c_void) {
     let flag_ptr = arg as *const Cell<bool>;
-    // Reconstruct the leaked Rc clone so the flag flips to false and is freed.
     let flag = Rc::from_raw(flag_ptr);
     flag.set(false);
 }
@@ -35,7 +38,18 @@ unsafe extern "C" fn env_cleanup_cb(arg: *mut c_void) {
 /// Returns a shared flag that becomes `false` when `env` begins tearing down.
 pub fn env_alive_flag(env: sys::napi_env) -> Rc<Cell<bool>> {
     let key = env as usize;
-    ENV_ALIVE_FLAGS.with(|map| {
+    if let Some(flag) = LAST_ENV_FLAG.with(|slot| {
+        if let Some((last_key, ref flag)) = *slot.borrow() {
+            if last_key == key && flag.get() {
+                return Some(Rc::clone(flag));
+            }
+        }
+        None
+    }) {
+        return flag;
+    }
+
+    let flag = ENV_ALIVE_FLAGS.with(|map| {
         let mut map = map.borrow_mut();
         if let Some(existing) = map.get(&key) {
             if existing.get() {
@@ -46,14 +60,18 @@ pub fn env_alive_flag(env: sys::napi_env) -> Rc<Cell<bool>> {
         let hook_arg = Rc::into_raw(Rc::clone(&flag)) as *mut c_void;
         let status = unsafe { sys::napi_add_env_cleanup_hook(env, Some(env_cleanup_cb), hook_arg) };
         if status != sys::Status::napi_ok {
-            // Avoid leaking the clone if hook registration failed.
             unsafe {
                 drop(Rc::from_raw(hook_arg as *const Cell<bool>));
             }
         }
         map.insert(key, Rc::clone(&flag));
         flag
-    })
+    });
+
+    LAST_ENV_FLAG.with(|slot| {
+        *slot.borrow_mut() = Some((key, Rc::clone(&flag)));
+    });
+    flag
 }
 
 /// Canonical arbitrary-precision JS `bigint` stored purely in Rust.
@@ -162,7 +180,7 @@ pub struct RefInner {
 }
 
 impl RefInner {
-    fn new(env: sys::napi_env, value: sys::napi_value, is_symbol: bool) -> Result<Self> {
+    pub fn new(env: sys::napi_env, value: sys::napi_value, is_symbol: bool) -> Result<Self> {
         let mut raw: sys::napi_ref = ptr::null_mut();
         let status = unsafe { sys::napi_create_reference(env, value, 1, &mut raw) };
         check_napi(status, "create napi_ref")?;
@@ -174,6 +192,7 @@ impl RefInner {
         })
     }
 
+    #[inline]
     pub fn get_raw(&self, env: sys::napi_env) -> Result<sys::napi_value> {
         let mut out: sys::napi_value = ptr::null_mut();
         let status = unsafe { sys::napi_get_reference_value(env, self.raw, &mut out) };
@@ -181,6 +200,7 @@ impl RefInner {
         Ok(out)
     }
 
+    #[inline]
     pub fn is_symbol(&self) -> bool {
         self.is_symbol
     }
@@ -206,8 +226,8 @@ pub enum PrimitiveKey {
     /// Canonical IEEE-754 bits (`-0.0` normalized to `+0.0`, all `NaN`s normalized).
     Number(u64),
     /// Lossless UTF-16 code units.
-    String(Vec<u16>),
-    BigInt(BigIntValue),
+    String(Box<[u16]>),
+    BigInt(Box<BigIntValue>),
 }
 
 /// Canonicalize an `f64` for `SameValueZero` equality and hashing.
@@ -222,7 +242,7 @@ pub fn canonical_number_bits(n: f64) -> u64 {
     }
 }
 
-/// Any JavaScript value stored in a native collection.
+/// Any JavaScript value stored in a native collection (24 bytes on 64-bit targets).
 #[derive(Clone)]
 pub enum StoredValue {
     Undefined,
@@ -230,13 +250,14 @@ pub enum StoredValue {
     Boolean(bool),
     Number(f64),
     /// Lossless UTF-16 code units matching JS string equality and `<`/`>` ordering.
-    String(Vec<u16>),
-    BigInt(BigIntValue),
+    String(Box<[u16]>),
+    BigInt(Box<BigIntValue>),
     Ref(Rc<RefInner>),
 }
 
 impl StoredValue {
     /// Captures a JS value from a NAPI-RS `Unknown` wrapper.
+    #[inline]
     pub fn from_unknown(env: &Env, value: &Unknown<'_>) -> Result<Self> {
         Self::from_raw(env.raw(), value.raw())
     }
@@ -263,6 +284,22 @@ impl StoredValue {
                 Ok(Self::Number(n))
             }
             sys::ValueType::napi_string => {
+                let mut stack_buf = [0u16; SHORT_STRING_BUF_LEN];
+                let mut written: usize = 0;
+                let status = unsafe {
+                    sys::napi_get_value_string_utf16(
+                        env,
+                        value,
+                        stack_buf.as_mut_ptr(),
+                        SHORT_STRING_BUF_LEN,
+                        &mut written,
+                    )
+                };
+                check_napi(status, "string utf16 short read")?;
+                if written < SHORT_STRING_BUF_LEN - 1 {
+                    return Ok(Self::String(stack_buf[..written].into()));
+                }
+                // Fallback for strings that may have been truncated by the stack buffer.
                 let mut len: usize = 0;
                 let status = unsafe {
                     sys::napi_get_value_string_utf16(env, value, ptr::null_mut(), 0, &mut len)
@@ -280,9 +317,11 @@ impl StoredValue {
                 };
                 check_napi(status, "string utf16 copy")?;
                 buf.truncate(len);
-                Ok(Self::String(buf))
+                Ok(Self::String(buf.into_boxed_slice()))
             }
-            sys::ValueType::napi_bigint => Ok(Self::BigInt(BigIntValue::from_raw(env, value)?)),
+            sys::ValueType::napi_bigint => {
+                Ok(Self::BigInt(Box::new(BigIntValue::from_raw(env, value)?)))
+            }
             sys::ValueType::napi_symbol => {
                 Ok(Self::Ref(Rc::new(RefInner::new(env, value, true)?)))
             }
@@ -291,6 +330,7 @@ impl StoredValue {
     }
 
     /// Converts this stored value back into a raw `napi_value`.
+    #[inline]
     pub fn to_raw(&self, env: sys::napi_env) -> Result<sys::napi_value> {
         let mut out: sys::napi_value = ptr::null_mut();
         match self {
@@ -332,12 +372,14 @@ impl StoredValue {
     }
 
     /// Converts this stored value back into a NAPI-RS `Unknown<'env>`.
+    #[inline]
     pub fn to_unknown<'env>(&self, env: &'env Env) -> Result<Unknown<'env>> {
         let raw = self.to_raw(env.raw())?;
         Ok(unsafe { Unknown::from_raw_unchecked(env.raw(), raw) })
     }
 
     /// Returns a `PrimitiveKey` if this value is a primitive.
+    #[inline]
     pub fn as_primitive_key(&self) -> Option<PrimitiveKey> {
         match self {
             Self::Undefined => Some(PrimitiveKey::Undefined),
@@ -350,7 +392,32 @@ impl StoredValue {
         }
     }
 
-    /// Returns `true` if this value is a JS `Date` instance, along with its timestamp ms.
+    /// Returns the runtime JS type description matching `AbstractCollection.getTypeString`.
+    pub fn type_string(env: sys::napi_env, value: sys::napi_value) -> Result<&'static str> {
+        let mut value_type = sys::ValueType::napi_undefined;
+        check_napi(unsafe { sys::napi_typeof(env, value, &mut value_type) }, "typeof")?;
+        match value_type {
+            sys::ValueType::napi_undefined => Ok("undefined"),
+            sys::ValueType::napi_null => Ok("null"),
+            sys::ValueType::napi_boolean => Ok("boolean"),
+            sys::ValueType::napi_number => Ok("number"),
+            sys::ValueType::napi_string => Ok("string"),
+            sys::ValueType::napi_symbol => Ok("symbol"),
+            sys::ValueType::napi_function => Ok("function"),
+            sys::ValueType::napi_bigint => Ok("bigint"),
+            _ => {
+                let mut is_array = false;
+                check_napi(unsafe { sys::napi_is_array(env, value, &mut is_array) }, "is_array")?;
+                if is_array {
+                    Ok("array")
+                } else {
+                    Ok("object")
+                }
+            }
+        }
+    }
+
+    /// Returns `Some(timestamp_ms)` if this value is a JS `Date` instance.
     pub fn as_date_time(&self, env: sys::napi_env) -> Result<Option<f64>> {
         let Self::Ref(inner) = self else {
             return Ok(None);
@@ -372,6 +439,7 @@ impl StoredValue {
     }
 
     /// JavaScript strict equality (`===`).
+    #[inline]
     pub fn strict_equals(&self, env: sys::napi_env, other: &Self) -> Result<bool> {
         match (self, other) {
             (Self::Undefined, Self::Undefined) | (Self::Null, Self::Null) => Ok(true),
@@ -392,6 +460,7 @@ impl StoredValue {
     }
 
     /// JavaScript `SameValueZero` equality (used by `Map` keys and `Set` elements).
+    #[inline]
     pub fn same_value_zero(&self, env: sys::napi_env, other: &Self) -> Result<bool> {
         match (self, other) {
             (Self::Number(a), Self::Number(b)) => {
@@ -403,6 +472,7 @@ impl StoredValue {
 }
 
 /// Calls `napi_strict_equals` on two raw values.
+#[inline]
 pub fn raw_strict_equals(
     env: sys::napi_env,
     a: sys::napi_value,
@@ -419,9 +489,29 @@ pub fn raw_strict_equals(
     Ok(eq)
 }
 
+/// Builds a JS 2-tuple `[key, value]` directly without allocating an intermediate Rust `Vec`.
+#[inline]
+pub fn create_js_tuple2<'env>(
+    env: &'env Env,
+    first: &StoredValue,
+    second: &StoredValue,
+) -> Result<Unknown<'env>> {
+    let raw_env = env.raw();
+    let mut arr: sys::napi_value = ptr::null_mut();
+    check_napi(
+        unsafe { sys::napi_create_array_with_length(raw_env, 2, &mut arr) },
+        "create tuple2 array",
+    )?;
+    let r0 = first.to_raw(raw_env)?;
+    let r1 = second.to_raw(raw_env)?;
+    check_napi(unsafe { sys::napi_set_element(raw_env, arr, 0, r0) }, "set tuple2[0]")?;
+    check_napi(unsafe { sys::napi_set_element(raw_env, arr, 1, r1) }, "set tuple2[1]")?;
+    Ok(unsafe { Unknown::from_raw_unchecked(raw_env, arr) })
+}
+
 /// Computes a JS `SameValueZero` hash for any `PrimitiveKey`.
 pub fn hash_primitive(key: &PrimitiveKey) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut hasher = rustc_hash::FxHasher::default();
     key.hash(&mut hasher);
     hasher.finish()
 }
