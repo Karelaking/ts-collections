@@ -50,7 +50,16 @@ export class TypeDetector {
 	 * @param typeOf - Result from typeof operator
 	 * @returns TypeCode for the primitive
 	 */
-	private detectPrimitive(typeOf: Exclude<typeof typeOf, "object">): TypeCode {
+	private detectPrimitive(
+		typeOf:
+			| "number"
+			| "string"
+			| "boolean"
+			| "function"
+			| "symbol"
+			| "bigint"
+			| "undefined"
+	): TypeCode {
 		switch (typeOf) {
 			case "number":
 				return TypeCode.NUMBER;

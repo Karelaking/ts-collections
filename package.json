@@ -59,7 +59,7 @@
   },
   "scripts": {
     "build": "pnpm build:native && pnpm build:js",
-    "build:js": "tsup && tsc --emitDeclarationOnly --noEmitOnError false --outDir dist",
+    "build:js": "tsup && tsc --emitDeclarationOnly --outDir dist",
     "build:native": "node scripts/build-native.mjs",
     "build:native:list": "node scripts/build-native.mjs list",
     "build:native:map": "node scripts/build-native.mjs map",

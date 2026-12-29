@@ -14,11 +14,11 @@
 export {
 	CollectionValidationAdapter,
 	createValidationAdapter,
-	ValidationAdapterConfig,
+	type ValidationAdapterConfig,
 } from "./CollectionValidationAdapter";
 // Type caching
 export {
-	CacheStats,
+	type CacheStats,
 	cachedGetType,
 	cachedTypeMatch,
 	cachedValidateType,
@@ -38,7 +38,7 @@ export {
 export {
 	clearCustomTypeRegistry,
 	DefaultDetectors,
-	DetectionResult,
+	type DetectionResult,
 	GlobalTypeRegistry,
 	getAllRegisteredTypes,
 	getRegisteredType,
@@ -47,8 +47,8 @@ export {
 	TYPE_NAME_TO_CODE,
 	TypeCategory,
 	TypeCode,
-	TypeDetector,
-	TypeInfo,
+	type TypeDetector as TypeDetectorFn,
+	type TypeInfo,
 	TypeSymbols,
 	unregisterCustomType,
 } from "./TypeSystem";
@@ -56,7 +56,7 @@ export {
 export {
 	createDisabledValidator,
 	createStrictValidator,
-	TypeValidationConfig,
+	type TypeValidationConfig,
 	TypeValidator,
-	ValidationMode,
+	type ValidationMode,
 } from "./TypeValidator";

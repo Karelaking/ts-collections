@@ -38,21 +38,22 @@ export interface ValidationAdapterConfig {
  */
 export class CollectionValidationAdapter {
 	private validator: TypeValidator;
-	private expectedTypeCode?: TypeCode;
+	private expectedTypeCode: TypeCode | undefined;
 
 	/**
 	 * Create validation adapter
 	 * @param config Configuration
 	 */
-	constructor(config: ValidationAdapterConfig<unknown> = {}) {
+	constructor(config: ValidationAdapterConfig = {}) {
 		// Convert old-style strict: boolean to new ValidationMode
 		const mode = this.normalizeMode(config.strict);
 
 		// Create TypeValidator with converted mode
-		this.validator = new TypeValidator({
-			mode,
-			context: config.context,
-		});
+		this.validator = new TypeValidator(
+			config.context === undefined
+				? { mode }
+				: { mode, context: config.context }
+		);
 
 		this.expectedTypeCode = config.expectedType;
 
@@ -154,5 +155,12 @@ export function createValidationAdapter(
 	strict?: boolean | ValidationMode,
 	context?: ErrorContext
 ): CollectionValidationAdapter {
-	return new CollectionValidationAdapter({ strict, context });
+	const config: ValidationAdapterConfig = {};
+	if (strict !== undefined) {
+		config.strict = strict;
+	}
+	if (context !== undefined) {
+		config.context = context;
+	}
+	return new CollectionValidationAdapter(config);
 }

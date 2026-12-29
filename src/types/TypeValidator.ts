@@ -264,7 +264,9 @@ export function createStrictValidator(
 	typeCode: TypeCode,
 	context?: ErrorContext
 ): TypeValidator {
-	const validator = new TypeValidator({ mode: "strict", context });
+	const validator = new TypeValidator(
+		context === undefined ? { mode: "strict" } : { mode: "strict", context }
+	);
 	validator.setExpectedType(typeCode);
 	return validator;
 }
