@@ -362,16 +362,22 @@ export abstract class AbstractCollection<E> implements Collection<E> {
 	 */
 	protected validateElementType(
 		element: unknown,
-		context?: ValidationContext
+		context?: ValidationContext | (() => ValidationContext)
 	): void {
 		// Only validate if strict mode is enabled
 		if (!this.strict) {
 			return;
 		}
 
-		const validationContext =
-			context ??
-			this.createValidationContext("validate", "element", element, this.size());
+		const resolveContext = (): ValidationContext => {
+			if (typeof context === "function") {
+				return context();
+			}
+			return (
+				context ??
+				this.createValidationContext("validate", "element", element, this.size())
+			);
+		};
 
 		// Zod schema takes highest precedence (for power users)
 		if (this.schema) {
@@ -379,6 +385,7 @@ export abstract class AbstractCollection<E> implements Collection<E> {
 				this.schema.parse(element);
 			} catch (error) {
 				if (error instanceof ZodError) {
+					const validationContext = resolveContext();
 					const issues = toValidationIssues(error);
 					const message = `${validationContext.collectionType}.${validationContext.operation}() validation failed`;
 					throw new ValidationError(
@@ -400,6 +407,7 @@ export abstract class AbstractCollection<E> implements Collection<E> {
 		// Custom validator takes second precedence
 		if (this.typeValidator) {
 			if (!this.typeValidator(element)) {
+				const validationContext = resolveContext();
 				throw new TypeError(
 					`${validationContext.collectionType}.${validationContext.operation}() validation failed: Expected value matching custom validator for ${validationContext.targetDescription}, but got ${describeValidationValue(element)}`
 				);
@@ -417,6 +425,7 @@ export abstract class AbstractCollection<E> implements Collection<E> {
 			// Subsequent elements: must match inferred type
 			const elementType = this.getTypeString(element);
 			if (elementType !== this.inferredType) {
+				const validationContext = resolveContext();
 				throw new TypeMismatchError(
 					this.inferredType || "unknown",
 					elementType,

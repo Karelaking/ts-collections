@@ -23,15 +23,16 @@ export class HashSet<T> extends AbstractSet<T> implements SetInterface<T> {
 	}
 
 	override add(element: T): boolean {
-		this.validateElementType(
-			element,
-			this.createValidationContext(
-				"add",
-				"set element",
-				element,
-				this.native.size()
-			)
-		);
+		if (this.strict) {
+			this.validateElementType(element, () =>
+				this.createValidationContext(
+					"add",
+					"set element",
+					element,
+					this.native.size()
+				)
+			);
+		}
 		return this.native.add(element);
 	}
 

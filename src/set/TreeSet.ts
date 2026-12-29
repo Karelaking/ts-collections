@@ -31,15 +31,16 @@ export class TreeSet<T> extends AbstractSet<T> implements NavigableSet<T> {
 	}
 
 	override add(element: T): boolean {
-		this.validateElementType(
-			element,
-			this.createValidationContext(
-				"add",
-				"set element",
-				element,
-				this.native.size()
-			)
-		);
+		if (this.strict) {
+			this.validateElementType(element, () =>
+				this.createValidationContext(
+					"add",
+					"set element",
+					element,
+					this.native.size()
+				)
+			);
+		}
 		return this.native.add(element);
 	}
 

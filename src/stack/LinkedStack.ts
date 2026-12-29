@@ -20,15 +20,16 @@ export class LinkedStack<T> extends AbstractStack<T> implements Stack<T> {
 	}
 
 	override push(element: T): boolean {
-		this.validateElementType(
-			element,
-			this.createValidationContext(
-				"push",
-				"stack element",
-				element,
-				this.native.size()
-			)
-		);
+		if (this.strict) {
+			this.validateElementType(element, () =>
+				this.createValidationContext(
+					"push",
+					"stack element",
+					element,
+					this.native.size()
+				)
+			);
+		}
 		return this.native.push(element);
 	}
 

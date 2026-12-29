@@ -55,25 +55,25 @@ export class TreeMap<K, V>
 	}
 
 	override put(key: K, value: V): V | undefined {
-		const sizeBefore = this.native.size();
-		this.validateKeyType(
-			key,
-			this.createValidationContext(
-				"put",
-				`key ${formatValidationContextValue(key)}`,
-				key,
-				sizeBefore
-			)
-		);
-		this.validateValueType(
-			value,
-			this.createValidationContext(
-				"put",
-				`value for key ${formatValidationContextValue(key)}`,
-				value,
-				sizeBefore
-			)
-		);
+		if (this.strict) {
+			const sizeBefore = this.native.size();
+			this.validateKeyType(key, () =>
+				this.createValidationContext(
+					"put",
+					`key ${formatValidationContextValue(key)}`,
+					key,
+					sizeBefore
+				)
+			);
+			this.validateValueType(value, () =>
+				this.createValidationContext(
+					"put",
+					`value for key ${formatValidationContextValue(key)}`,
+					value,
+					sizeBefore
+				)
+			);
+		}
 		return this.native.put(key, value);
 	}
 

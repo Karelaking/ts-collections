@@ -408,15 +408,24 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 	 * @throws {TypeError} If custom validator fails
 	 * @throws {TypeMismatchError} If type inference fails
 	 */
-	protected validateKeyType(key: unknown, context?: ValidationContext): void {
+	protected validateKeyType(
+		key: unknown,
+		context?: ValidationContext | (() => ValidationContext)
+	): void {
 		// Only validate if strict mode is enabled
 		if (!this.strict) {
 			return;
 		}
 
-		const validationContext =
-			context ??
-			this.createValidationContext("validate", "key", key, this.size());
+		const resolveContext = (): ValidationContext => {
+			if (typeof context === "function") {
+				return context();
+			}
+			return (
+				context ??
+				this.createValidationContext("validate", "key", key, this.size())
+			);
+		};
 
 		// Zod schema takes highest precedence (for power users)
 		if (this.keySchema) {
@@ -424,6 +433,7 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 				this.keySchema.parse(key);
 			} catch (error) {
 				if (error instanceof ZodError) {
+					const validationContext = resolveContext();
 					const issues = toValidationIssues(error);
 					const message = `${validationContext.collectionType}.${validationContext.operation}() key validation failed`;
 					throw new ValidationError(
@@ -445,6 +455,7 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 		// Custom validator takes second precedence
 		if (this.keyValidator) {
 			if (!this.keyValidator(key)) {
+				const validationContext = resolveContext();
 				throw new TypeError(
 					`${validationContext.collectionType}.${validationContext.operation}() validation failed: Expected value matching custom validator for ${validationContext.targetDescription}, but got ${describeValidationValue(key)}`
 				);
@@ -458,6 +469,7 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 		} else {
 			const keyType = this.getTypeString(key);
 			if (keyType !== this.inferredKeyType) {
+				const validationContext = resolveContext();
 				throw new TypeMismatchError(
 					this.inferredKeyType || "unknown",
 					keyType,
@@ -486,16 +498,22 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 	 */
 	protected validateValueType(
 		value: unknown,
-		context?: ValidationContext
+		context?: ValidationContext | (() => ValidationContext)
 	): void {
 		// Only validate if strict mode is enabled
 		if (!this.strict) {
 			return;
 		}
 
-		const validationContext =
-			context ??
-			this.createValidationContext("validate", "value", value, this.size());
+		const resolveContext = (): ValidationContext => {
+			if (typeof context === "function") {
+				return context();
+			}
+			return (
+				context ??
+				this.createValidationContext("validate", "value", value, this.size())
+			);
+		};
 
 		// Zod schema takes highest precedence (for power users)
 		if (this.valueSchema) {
@@ -503,6 +521,7 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 				this.valueSchema.parse(value);
 			} catch (error) {
 				if (error instanceof ZodError) {
+					const validationContext = resolveContext();
 					const issues = toValidationIssues(error);
 					const message = `${validationContext.collectionType}.${validationContext.operation}() value validation failed`;
 					throw new ValidationError(
@@ -524,6 +543,7 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 		// Custom validator takes second precedence
 		if (this.valueValidator) {
 			if (!this.valueValidator(value)) {
+				const validationContext = resolveContext();
 				throw new TypeError(
 					`${validationContext.collectionType}.${validationContext.operation}() validation failed: Expected value matching custom validator for ${validationContext.targetDescription}, but got ${describeValidationValue(value)}`
 				);
@@ -537,6 +557,7 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 		} else {
 			const valueType = this.getTypeString(value);
 			if (valueType !== this.inferredValueType) {
+				const validationContext = resolveContext();
 				throw new TypeMismatchError(
 					this.inferredValueType || "unknown",
 					valueType,

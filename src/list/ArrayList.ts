@@ -23,32 +23,37 @@ export class ArrayList<T> extends AbstractList<T> implements List<T> {
 	}
 
 	override add(element: T): boolean {
-		const sizeBefore = this.native.size();
-		this.validateElementType(
-			element,
-			this.createValidationContext(
-				"add",
-				`element at index ${sizeBefore}`,
-				element,
-				sizeBefore
-			)
-		);
+		if (this.strict) {
+			this.validateElementType(element, () =>
+				this.createValidationContext(
+					"add",
+					`element at index ${this.native.size()}`,
+					element,
+					this.native.size()
+				)
+			);
+		}
 		return this.native.add(element);
 	}
 
 	override addAll(elements: Iterable<T>): boolean {
+		if (!this.strict && this.native.addBatch) {
+			const batch = Array.isArray(elements) ? elements : Array.from(elements);
+			return this.native.addBatch(batch);
+		}
 		let modified = false;
 		for (const element of elements) {
-			const sizeBefore = this.native.size();
-			this.validateElementType(
-				element,
-				this.createValidationContext(
-					"addAll",
-					`element at index ${sizeBefore}`,
-					element,
-					sizeBefore
-				)
-			);
+			if (this.strict) {
+				this.validateElementType(element, () => {
+					const sizeBefore = this.native.size();
+					return this.createValidationContext(
+						"addAll",
+						`element at index ${sizeBefore}`,
+						element,
+						sizeBefore
+					);
+				});
+			}
 			this.native.add(element);
 			modified = true;
 		}
@@ -56,29 +61,31 @@ export class ArrayList<T> extends AbstractList<T> implements List<T> {
 	}
 
 	override addFirst(element: T): void {
-		this.validateElementType(
-			element,
-			this.createValidationContext(
-				"addFirst",
-				"first element",
-				element,
-				this.native.size()
-			)
-		);
+		if (this.strict) {
+			this.validateElementType(element, () =>
+				this.createValidationContext(
+					"addFirst",
+					"first element",
+					element,
+					this.native.size()
+				)
+			);
+		}
 		this.native.addFirst(element);
 	}
 
 	override addLast(element: T): void {
-		const sizeBefore = this.native.size();
-		this.validateElementType(
-			element,
-			this.createValidationContext(
-				"addLast",
-				`element at index ${sizeBefore}`,
-				element,
-				sizeBefore
-			)
-		);
+		if (this.strict) {
+			this.validateElementType(element, () => {
+				const sizeBefore = this.native.size();
+				return this.createValidationContext(
+					"addLast",
+					`element at index ${sizeBefore}`,
+					element,
+					sizeBefore
+				);
+			});
+		}
 		this.native.addLast(element);
 	}
 
@@ -99,15 +106,16 @@ export class ArrayList<T> extends AbstractList<T> implements List<T> {
 		if (index < 0 || index >= sizeBefore) {
 			throw new Error(`Index out of bounds: ${index}`);
 		}
-		this.validateElementType(
-			element,
-			this.createValidationContext(
-				"set",
-				`element at index ${index}`,
-				element,
-				sizeBefore
-			)
-		);
+		if (this.strict) {
+			this.validateElementType(element, () =>
+				this.createValidationContext(
+					"set",
+					`element at index ${index}`,
+					element,
+					sizeBefore
+				)
+			);
+		}
 		return this.native.set(index, element);
 	}
 
@@ -116,15 +124,16 @@ export class ArrayList<T> extends AbstractList<T> implements List<T> {
 		if (index < 0 || index > sizeBefore) {
 			throw new Error(`Index out of bounds: ${index}`);
 		}
-		this.validateElementType(
-			element,
-			this.createValidationContext(
-				"addAt",
-				`element at index ${index}`,
-				element,
-				sizeBefore
-			)
-		);
+		if (this.strict) {
+			this.validateElementType(element, () =>
+				this.createValidationContext(
+					"addAt",
+					`element at index ${index}`,
+					element,
+					sizeBefore
+				)
+			);
+		}
 		this.native.addAt(index, element);
 	}
 

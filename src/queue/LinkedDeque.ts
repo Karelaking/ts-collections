@@ -20,28 +20,30 @@ export class LinkedDeque<T> extends AbstractDeque<T> implements Deque<T> {
 	}
 
 	override addFirst(element: T): void {
-		this.validateElementType(
-			element,
-			this.createValidationContext(
-				"addFirst",
-				"deque element at the front",
-				element,
-				this.native.size()
-			)
-		);
+		if (this.strict) {
+			this.validateElementType(element, () =>
+				this.createValidationContext(
+					"addFirst",
+					"deque element at the front",
+					element,
+					this.native.size()
+				)
+			);
+		}
 		this.native.addFirst(element);
 	}
 
 	override addLast(element: T): void {
-		this.validateElementType(
-			element,
-			this.createValidationContext(
-				"addLast",
-				"deque element at the back",
-				element,
-				this.native.size()
-			)
-		);
+		if (this.strict) {
+			this.validateElementType(element, () =>
+				this.createValidationContext(
+					"addLast",
+					"deque element at the back",
+					element,
+					this.native.size()
+				)
+			);
+		}
 		this.native.addLast(element);
 	}
 

@@ -27,15 +27,16 @@ export class PriorityQueue<T> extends AbstractQueue<T> implements Queue<T> {
 	}
 
 	override offer(element: T): boolean {
-		this.validateElementType(
-			element,
-			this.createValidationContext(
-				"offer",
-				"priority queue element",
-				element,
-				this.native.size()
-			)
-		);
+		if (this.strict) {
+			this.validateElementType(element, () =>
+				this.createValidationContext(
+					"offer",
+					"priority queue element",
+					element,
+					this.native.size()
+				)
+			);
+		}
 		return this.native.offer(element);
 	}
 
