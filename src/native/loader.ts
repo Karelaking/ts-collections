@@ -1,3 +1,4 @@
+/* global __dirname, __filename */
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
@@ -20,7 +21,7 @@ function getBaseDir(): string {
 	return dirname(fileURLToPath(import.meta.url));
 }
 
-function getModuleRequire(): NodeRequire {
+function getModuleRequire(): ReturnType<typeof createRequire> {
 	if (typeof __filename === "string") {
 		return createRequire(__filename);
 	}
