@@ -1,55 +1,27 @@
-import { AbstractSet } from "../abstracts/AbstractSet";
+import {
+	AbstractSet,
+	type TypeValidationOptions,
+} from "../abstracts/AbstractSet";
 import type { Collection } from "../interfaces/Collection";
 import type { Iterator } from "../interfaces/Iterator";
 import type { Set as SetInterface } from "../interfaces/Set";
+import { getSetNative, type NativeHashSetInstance } from "../native/set";
 
 /**
- * A hash-based set that stores unique elements with fast lookups.
+ * A hash-based set backed by a native NAPI-RS insertion-ordered table.
  *
- * This set behaves like Java's `HashSet`: it uses hashing for element storage,
- * prevents duplicates, and provides constant-time performance for basic operations
- * under typical conditions.
- *
- * ### Performance characteristics
- * - `add`, `remove`, `contains`: $O(1)$ average case
- * - `size`: $O(1)$
- * - `removeAll`, `retainAll`: $O(n + m)$ where $n$ is this set's size and $m$ is the other collection's size
- *
- * ### Internal behavior
- * - Backed by the native JavaScript `Set` for efficient element storage.
- * - When runtime type validation is enabled (via `AbstractSet` options),
- *   each added element is validated before insertion.
- * - Element equality uses JavaScript's `===` operator (strict equality).
- * - Duplicate elements are automatically rejected.
- *
- * ### Error behavior
- * - `add` throws if the element type is invalid under validation rules.
- * - Iterator `next()` throws when no elements remain.
- *
- * @typeParam T - The type of elements maintained by this set.
- *
- * @example
- * const set = new HashSet<number>();
- * set.add(1);
- * set.add(2);
- * console.log(set.size()); // 2
- * console.log(set.contains(1)); // true
- * set.add("text" as any); // ❌ Throws TypeError (automatic!)
- *
- * // Disable type checking if needed
- * const unvalidatedSet = new HashSet<number>({ strict: false });
- * unvalidatedSet.add(1);
- * unvalidatedSet.add("text"); // OK (no validation)
- * ```
+ * Preserves JavaScript `SameValueZero` element equality and insertion-order
+ * iteration with O(1) average `add`, `remove`, and `contains`.
  */
 export class HashSet<T> extends AbstractSet<T> implements SetInterface<T> {
-	private readonly elements: globalThis.Set<T> = new globalThis.Set<T>();
+	private readonly native: NativeHashSetInstance<T>;
 
-	/**
-	 * Adds the specified element to this set if it is not already present.
-	 * @param element The element to be added to this set
-	 * @returns true if this set did not already contain the specified element
-	 */
+	constructor(options?: TypeValidationOptions<T>) {
+		super(options);
+		const { NativeHashSet } = getSetNative();
+		this.native = new NativeHashSet<T>();
+	}
+
 	override add(element: T): boolean {
 		this.validateElementType(
 			element,
@@ -57,54 +29,31 @@ export class HashSet<T> extends AbstractSet<T> implements SetInterface<T> {
 				"add",
 				"set element",
 				element,
-				this.elements.size
+				this.native.size()
 			)
 		);
-		const sizeBefore = this.elements.size;
-		this.elements.add(element);
-		return this.elements.size > sizeBefore;
+		return this.native.add(element);
 	}
 
-	/**
-	 * Removes the specified element from this set if it is present.
-	 * @param element The element to be removed from this set
-	 * @returns true if this set contained the specified element
-	 */
 	override remove(element: T): boolean {
-		return this.elements.delete(element);
+		return this.native.remove(element);
 	}
 
-	/**
-	 * Returns true if this set contains the specified element.
-	 * @param element The element whose presence in this set is to be tested
-	 * @returns true if this set contains the specified element
-	 */
 	override contains(element: T): boolean {
-		return this.elements.has(element);
+		return this.native.contains(element);
 	}
 
-	/**
-	 * Returns the number of elements in this set.
-	 * @returns The number of elements in this set
-	 */
 	override size(): number {
-		return this.elements.size;
+		return this.native.size();
 	}
 
-	/**
-	 * Removes all elements from this set.
-	 */
 	override clear(): void {
-		this.elements.clear();
+		this.native.clear();
 		this.resetTypeInference();
 	}
 
-	/**
-	 * Returns an iterator over the elements in this set.
-	 * @returns An iterator over the elements in this set
-	 */
 	override iterator(): Iterator<T> {
-		const values = Array.from(this.elements);
+		const values = this.native.toArray();
 		let index = 0;
 
 		return {
@@ -122,25 +71,16 @@ export class HashSet<T> extends AbstractSet<T> implements SetInterface<T> {
 		};
 	}
 
-	/**
-	 * Returns an array containing all elements in this set.
-	 * @returns An array containing all elements in this set
-	 */
 	override toArray(): T[] {
-		return Array.from(this.elements);
+		return this.native.toArray();
 	}
 
-	/**
-	 * Removes from this set all of its elements that are contained in the specified collection.
-	 * @param elements The collection containing elements to be removed from this set
-	 * @returns true if this set changed as a result of the call
-	 */
 	override removeAll(elements: Collection<T> | Iterable<T>): boolean {
 		const otherArray = this.toElementArray(elements);
 		let modified = false;
 
 		for (const element of otherArray) {
-			if (this.elements.delete(element)) {
+			if (this.native.remove(element)) {
 				modified = true;
 			}
 		}
@@ -148,16 +88,11 @@ export class HashSet<T> extends AbstractSet<T> implements SetInterface<T> {
 		return modified;
 	}
 
-	/**
-	 * Retains only the elements in this set that are contained in the specified collection.
-	 * @param elements The collection containing elements to be retained in this set
-	 * @returns true if this set changed as a result of the call
-	 */
 	override retainAll(elements: Collection<T> | Iterable<T>): boolean {
 		const otherSet = new globalThis.Set(this.toElementArray(elements));
 		const toRemove: T[] = [];
 
-		for (const element of this.elements) {
+		for (const element of this.native.toArray()) {
 			if (!otherSet.has(element)) {
 				toRemove.push(element);
 			}
@@ -168,7 +103,7 @@ export class HashSet<T> extends AbstractSet<T> implements SetInterface<T> {
 		}
 
 		for (const element of toRemove) {
-			this.elements.delete(element);
+			this.native.remove(element);
 		}
 
 		return true;
