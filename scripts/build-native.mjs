@@ -13,7 +13,7 @@ import { copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ALL_MODULES = ["list", "map", "set", "queue", "stack"];
+const ALL_MODULES = ["list", "map", "set", "queue", "stack", "utils"];
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const manifestPath = join(rootDir, "crates", "Cargo.toml");

@@ -3,7 +3,13 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export type NativeModuleName = "list" | "map" | "set" | "queue" | "stack";
+export type NativeModuleName =
+	| "list"
+	| "map"
+	| "set"
+	| "queue"
+	| "stack"
+	| "utils";
 
 const moduleCache = new Map<NativeModuleName, unknown>();
 

@@ -66,6 +66,7 @@
     "build:native:set": "node scripts/build-native.mjs set",
     "build:native:queue": "node scripts/build-native.mjs queue",
     "build:native:stack": "node scripts/build-native.mjs stack",
+    "build:native:utils": "node scripts/build-native.mjs utils",
     "test": "vitest",
     "test:coverage": "vitest --coverage",
     "lint:fix": "eslint src --fix",

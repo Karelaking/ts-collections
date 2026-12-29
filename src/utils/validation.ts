@@ -4,6 +4,7 @@ import {
 	ValidationError,
 	type ValidationIssue,
 } from "../errors/ValidationError";
+import { getUtilsNative } from "../native/utils";
 
 /**
  * Result type for validation operations.
@@ -24,16 +25,7 @@ export interface ValidationContext extends ErrorContext {
 }
 
 function describeType(value: unknown): string {
-	if (value === null) {
-		return "null";
-	}
-	if (value === undefined) {
-		return "undefined";
-	}
-	if (Array.isArray(value)) {
-		return "array";
-	}
-	return typeof value;
+	return getUtilsNative().describeType(value);
 }
 
 function describeValue(value: unknown): string {
@@ -56,8 +48,9 @@ function describeValue(value: unknown): string {
 	}
 
 	try {
+		const { isSensitiveKey } = getUtilsNative();
 		return JSON.stringify(value, (key: string, val: unknown) => {
-			if (typeof key === "string" && /password|secret|token|credential|key/i.test(key)) {
+			if (typeof key === "string" && isSensitiveKey(key)) {
 				return "[REDACTED]";
 			}
 			return val;
