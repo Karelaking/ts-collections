@@ -1,12 +1,11 @@
 //! Native insertion-ordered `HashMap` preserving JS `SameValueZero` key equality
 //! and strict (`===`) value equality with O(1) average lookup/insert/remove.
 
-use std::collections::HashMap;
-
 use napi::bindgen_prelude::Unknown;
 use napi::{sys, Env, Result};
 use napi_derive::napi;
-use ts_collections_core::{ObjectIdTable, PrimitiveKey, StoredValue};
+use rustc_hash::FxHashMap;
+use ts_collections_core::{create_js_tuple2, ObjectIdTable, PrimitiveKey, StoredValue};
 
 struct EntryNode {
     key: StoredValue,
@@ -29,8 +28,8 @@ pub struct NativeHashMap {
     head: Option<usize>,
     tail: Option<usize>,
     len: usize,
-    prim_index: HashMap<PrimitiveKey, usize>,
-    obj_index: HashMap<u64, usize>,
+    prim_index: FxHashMap<PrimitiveKey, usize>,
+    obj_index: FxHashMap<u64, usize>,
     obj_ids: ObjectIdTable,
     symbol_slots: Vec<usize>,
 }
@@ -137,8 +136,8 @@ impl NativeHashMap {
             head: None,
             tail: None,
             len: 0,
-            prim_index: HashMap::new(),
-            obj_index: HashMap::new(),
+            prim_index: FxHashMap::default(),
+            obj_index: FxHashMap::default(),
             obj_ids: ObjectIdTable::new(),
             symbol_slots: Vec::new(),
         }
@@ -288,12 +287,12 @@ impl NativeHashMap {
     }
 
     #[napi]
-    pub fn entries<'env>(&self, env: &'env Env) -> Result<Vec<Vec<Unknown<'env>>>> {
+    pub fn entries<'env>(&self, env: &'env Env) -> Result<Vec<Unknown<'env>>> {
         let mut out = Vec::with_capacity(self.len);
         let mut curr = self.head;
         while let Some(slot) = curr {
             let node = self.nodes[slot].as_ref().expect("valid slot");
-            out.push(vec![node.key.to_unknown(env)?, node.value.to_unknown(env)?]);
+            out.push(create_js_tuple2(env, &node.key, &node.value)?);
             curr = node.next;
         }
         Ok(out)
