@@ -115,6 +115,8 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 	protected strict = true; // ✓ DEFAULT: Type safety is ON (like Java)
 	protected inferredKeyType?: string | undefined;
 	protected inferredValueType?: string | undefined;
+	protected fastStrictKey = true;
+	protected fastStrictValue = true;
 
 	protected createValidationContext(
 		operation: string,
@@ -157,6 +159,14 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 				this.valueValidator = options.valueValidator;
 			}
 		}
+		this.fastStrictKey =
+			this.strict &&
+			this.keySchema === undefined &&
+			this.keyValidator === undefined;
+		this.fastStrictValue =
+			this.strict &&
+			this.valueSchema === undefined &&
+			this.valueValidator === undefined;
 	}
 	/**
 	 * Returns the number of key-value mappings in this map.
@@ -421,6 +431,13 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 			return;
 		}
 
+		// Zero-FFI fast path for default strict type inference when already inferred.
+		if (this.fastStrictKey && this.inferredKeyType !== undefined) {
+			if (this.getTypeString(key) === this.inferredKeyType) {
+				return;
+			}
+		}
+
 		const resolveContext = (): ValidationContext => {
 			if (typeof context === "function") {
 				return context();
@@ -507,6 +524,13 @@ export abstract class AbstractMap<K, V> implements MapInterface<K, V> {
 		// Only validate if strict mode is enabled
 		if (!this.strict) {
 			return;
+		}
+
+		// Zero-FFI fast path for default strict type inference when already inferred.
+		if (this.fastStrictValue && this.inferredValueType !== undefined) {
+			if (this.getTypeString(value) === this.inferredValueType) {
+				return;
+			}
 		}
 
 		const resolveContext = (): ValidationContext => {

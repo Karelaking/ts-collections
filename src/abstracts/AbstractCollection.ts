@@ -146,6 +146,7 @@ export abstract class AbstractCollection<E> implements Collection<E> {
 	protected schema?: ZodSchema<E>;
 	protected strict = true; // ✓ DEFAULT: Type safety is ON (like Java)
 	protected inferredType?: string | undefined;
+	protected fastStrict = true;
 
 	protected createValidationContext(
 		operation: string,
@@ -182,6 +183,10 @@ export abstract class AbstractCollection<E> implements Collection<E> {
 				this.typeValidator = options.validator;
 			}
 		}
+		this.fastStrict =
+			this.strict &&
+			this.schema === undefined &&
+			this.typeValidator === undefined;
 	}
 
 	/**
@@ -367,6 +372,14 @@ export abstract class AbstractCollection<E> implements Collection<E> {
 		// Only validate if strict mode is enabled
 		if (!this.strict) {
 			return;
+		}
+
+		// Zero-FFI fast path for default strict type inference when already inferred.
+		if (this.fastStrict && this.inferredType !== undefined) {
+			const elementType = this.getTypeString(element);
+			if (elementType === this.inferredType) {
+				return;
+			}
 		}
 
 		const resolveContext = (): ValidationContext => {

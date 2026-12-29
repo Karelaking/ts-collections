@@ -29,23 +29,36 @@ export class HashMap<K, V>
 
 	override put(key: K, value: V): V | undefined {
 		if (this.strict) {
-			const sizeBefore = this.native.size();
-			this.validateKeyType(key, () =>
-				this.createValidationContext(
-					"put",
-					`key ${formatValidationContextValue(key)}`,
-					key,
-					sizeBefore
-				)
-			);
-			this.validateValueType(value, () =>
-				this.createValidationContext(
-					"put",
-					`value for key ${formatValidationContextValue(key)}`,
-					value,
-					sizeBefore
-				)
-			);
+			if (
+				!this.fastStrictKey ||
+				this.inferredKeyType === undefined ||
+				typeof key === "object" ||
+				typeof key !== this.inferredKeyType
+			) {
+				this.validateKeyType(key, () =>
+					this.createValidationContext(
+						"put",
+						`key ${formatValidationContextValue(key)}`,
+						key,
+						this.native.size()
+					)
+				);
+			}
+			if (
+				!this.fastStrictValue ||
+				this.inferredValueType === undefined ||
+				typeof value === "object" ||
+				typeof value !== this.inferredValueType
+			) {
+				this.validateValueType(value, () =>
+					this.createValidationContext(
+						"put",
+						`value for key ${formatValidationContextValue(key)}`,
+						value,
+						this.native.size()
+					)
+				);
+			}
 		}
 		return this.native.put(key, value);
 	}

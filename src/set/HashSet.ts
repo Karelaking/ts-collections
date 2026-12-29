@@ -23,7 +23,13 @@ export class HashSet<T> extends AbstractSet<T> implements SetInterface<T> {
 	}
 
 	override add(element: T): boolean {
-		if (this.strict) {
+		if (
+			this.strict &&
+			(!this.fastStrict ||
+				this.inferredType === undefined ||
+				typeof element === "object" ||
+				typeof element !== this.inferredType)
+		) {
 			this.validateElementType(element, () =>
 				this.createValidationContext(
 					"add",
