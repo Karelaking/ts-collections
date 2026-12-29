@@ -1,49 +1,55 @@
-import { AbstractList, type TypeValidationOptions } from "../abstracts/AbstractList";
+import {
+	AbstractList,
+	type TypeValidationOptions,
+} from "../abstracts/AbstractList";
 import type { Iterator } from "../interfaces/Iterator";
 import type { List } from "../interfaces/List";
-import util from "util";
+import { getListNative, type NativeListInstance } from "../native/list";
 
 /**
- * A resizable, ordered list backed by a native array.
+ * A resizable, ordered list backed by a native NAPI-RS `Vec`.
  *
  * This list behaves like Java’s `ArrayList`: it stores elements in insertion
  * order, supports random access by index, and grows as needed when elements
  * are appended or inserted.
  */
 export class ArrayList<T> extends AbstractList<T> implements List<T> {
-	private elements: T[] = [];
+	private readonly native: NativeListInstance<T>;
 
 	constructor(options?: TypeValidationOptions<T>) {
 		super(options);
+		const { NativeArrayList } = getListNative();
+		this.native = new NativeArrayList<T>();
 	}
 
 	override add(element: T): boolean {
+		const sizeBefore = this.native.size();
 		this.validateElementType(
 			element,
 			this.createValidationContext(
 				"add",
-				`element at index ${this.elements.length}`,
+				`element at index ${sizeBefore}`,
 				element,
-				this.elements.length
+				sizeBefore
 			)
 		);
-		this.elements.push(element);
-		return true;
+		return this.native.add(element);
 	}
 
 	override addAll(elements: Iterable<T>): boolean {
 		let modified = false;
 		for (const element of elements) {
+			const sizeBefore = this.native.size();
 			this.validateElementType(
 				element,
 				this.createValidationContext(
 					"addAll",
-					`element at index ${this.elements.length}`,
+					`element at index ${sizeBefore}`,
 					element,
-					this.elements.length
+					sizeBefore
 				)
 			);
-			this.elements.push(element);
+			this.native.add(element);
 			modified = true;
 		}
 		return modified;
@@ -56,62 +62,58 @@ export class ArrayList<T> extends AbstractList<T> implements List<T> {
 				"addFirst",
 				"first element",
 				element,
-				this.elements.length
+				this.native.size()
 			)
 		);
-		this.elements.unshift(element);
+		this.native.addFirst(element);
 	}
 
 	override addLast(element: T): void {
+		const sizeBefore = this.native.size();
 		this.validateElementType(
 			element,
 			this.createValidationContext(
 				"addLast",
-				`element at index ${this.elements.length}`,
+				`element at index ${sizeBefore}`,
 				element,
-				this.elements.length
+				sizeBefore
 			)
 		);
-		this.elements.push(element);
+		this.native.addLast(element);
 	}
 
 	override get(index: number): T {
-		this.checkIndex(index);
-		return this.elements[index] as T;
+		return this.native.get(index);
 	}
 
 	override getFirst(): T {
-		if (this.isEmpty()) {
-			throw new Error("List is empty");
-		}
-		return this.elements[0] as T;
+		return this.native.getFirst();
 	}
 
 	override getLast(): T {
-		if (this.isEmpty()) {
-			throw new Error("List is empty");
-		}
-		return this.elements[this.elements.length - 1] as T;
+		return this.native.getLast();
 	}
 
 	override set(index: number, element: T): T {
-		this.checkIndex(index);
+		const sizeBefore = this.native.size();
+		if (index < 0 || index >= sizeBefore) {
+			throw new Error(`Index out of bounds: ${index}`);
+		}
 		this.validateElementType(
 			element,
 			this.createValidationContext(
 				"set",
 				`element at index ${index}`,
 				element,
-				this.elements.length
+				sizeBefore
 			)
 		);
-		const oldElement = this.elements[index];
-		this.elements[index] = element;
-		return oldElement as T;
+		return this.native.set(index, element);
 	}
 
 	override addAt(index: number, element: T): void {
-		if (index < 0 || index > this.elements.length) {
+		const sizeBefore = this.native.size();
+		if (index < 0 || index > sizeBefore) {
 			throw new Error(`Index out of bounds: ${index}`);
 		}
 		this.validateElementType(
@@ -120,58 +122,38 @@ export class ArrayList<T> extends AbstractList<T> implements List<T> {
 				"addAt",
 				`element at index ${index}`,
 				element,
-				this.elements.length
+				sizeBefore
 			)
 		);
-		this.elements.splice(index, 0, element);
+		this.native.addAt(index, element);
 	}
 
 	override remove(element: T): boolean {
-		const index = this.elements.indexOf(element);
-		if (index === -1) {
-			return false;
-		}
-		this.elements.splice(index, 1);
-		return true;
+		return this.native.remove(element);
 	}
 
 	override removeAt(index: number): T {
-		this.checkIndex(index);
-		const [removed] = this.elements.splice(index, 1);
-		return removed as T;
+		return this.native.removeAt(index);
 	}
 
 	override removeFirst(): T {
-		if (this.isEmpty()) {
-			throw new Error("List is empty");
-		}
-		return this.elements.shift() as T;
+		return this.native.removeFirst();
 	}
 
 	override removeLast(): T {
-		if (this.isEmpty()) {
-			throw new Error("List is empty");
-		}
-		return this.elements.pop() as T;
+		return this.native.removeLast();
 	}
 
 	override indexOf(element: T): number {
-		return this.elements.indexOf(element);
+		return this.native.indexOf(element);
 	}
 
 	override lastIndexOf(element: T): number {
-		return this.elements.lastIndexOf(element);
+		return this.native.lastIndexOf(element);
 	}
 
 	override subList(fromIndex: number, toIndex: number): List<T> {
-		if (
-			fromIndex < 0 ||
-			toIndex > this.elements.length ||
-			fromIndex > toIndex
-		) {
-			throw new Error("Invalid index range");
-		}
-		const subArray = this.elements.slice(fromIndex, toIndex);
+		const subArray = this.native.slice(fromIndex, toIndex);
 		const subList = new ArrayList<T>();
 		for (const element of subArray) {
 			subList.add(element);
@@ -180,28 +162,28 @@ export class ArrayList<T> extends AbstractList<T> implements List<T> {
 	}
 
 	override size(): number {
-		return this.elements.length;
+		return this.native.size();
 	}
 
 	override clear(): void {
-		this.elements = [];
+		this.native.clear();
 		this.resetTypeInference();
 	}
 
 	override contains(element: T): boolean {
-		return this.elements.includes(element);
+		return this.native.contains(element);
 	}
 
 	override iterator(): Iterator<T> {
 		let index = 0;
-		const elements = this.elements;
+		const native = this.native;
 		return {
-			hasNext: () => index < elements.length,
+			hasNext: () => index < native.size(),
 			next: () => {
-				if (index >= elements.length) {
+				if (index >= native.size()) {
 					throw new Error("No more elements");
 				}
-				const element = elements[index];
+				const element = native.get(index);
 				index += 1;
 				if (element === undefined) {
 					throw new Error("No more elements");
@@ -212,20 +194,17 @@ export class ArrayList<T> extends AbstractList<T> implements List<T> {
 	}
 
 	override toArray(): T[] {
-		return [...this.elements];
+		return this.native.toArray();
 	}
 
 	override isEmpty(): boolean {
-		return this.elements.length === 0;
+		return this.native.isEmpty();
 	}
 
 	override toString(): string {
-		return `[${this.elements.map((e) => String(e)).join(", ")}]`;
-	}
-
-	private checkIndex(index: number): void {
-		if (index < 0 || index >= this.elements.length) {
-			throw new Error(`Index out of bounds: ${index}`);
-		}
+		return `[${this.native
+			.toArray()
+			.map((e) => String(e))
+			.join(", ")}]`;
 	}
 }
