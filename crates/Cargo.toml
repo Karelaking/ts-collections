@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = [
+    "core",
+    "list",
+]
+
+[workspace.package]
+version = "1.0.1"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/Karelaking/ts-collections.git"
+
+[workspace.dependencies]
+napi = { version = "3.18.0", default-features = false, features = ["napi8"] }
+napi-derive = "3.9.0"
+napi-build = "2.8.0"
+ts-collections-core = { path = "core" }
+
+[profile.release]
+lto = true
+strip = "symbols"
+opt-level = 3

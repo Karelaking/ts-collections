@@ -2,3 +2,5 @@
 /.ignored_node_modules
 pnpm-lock.yaml
 /dist
+/crates/target
+/native/*.node
