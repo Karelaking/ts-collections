@@ -2,6 +2,7 @@ import { loadNativeModule } from "./loader";
 
 export interface NativeListInstance<T> {
 	add(element: T): boolean;
+	addBatch?(elements: T[]): boolean;
 	addFirst(element: T): void;
 	addLast(element: T): void;
 	addAt(index: number, element: T): void;

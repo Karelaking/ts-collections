@@ -1,4 +1,7 @@
-//! Native `ArrayList` storage backed by a contiguous Rust `Vec<StoredValue>`.
+//! Native `ArrayList` storage backed by a contiguous ring buffer (`VecDeque<StoredValue>`)
+//! for O(1) `addFirst`/`addLast`/`removeFirst`/`removeLast` and O(1) indexed access.
+
+use std::collections::VecDeque;
 
 use napi::bindgen_prelude::Unknown;
 use napi::{Env, Result};
@@ -9,7 +12,7 @@ use ts_collections_core::{
 
 #[napi]
 pub struct NativeArrayList {
-    elements: Vec<StoredValue>,
+    elements: VecDeque<StoredValue>,
 }
 
 impl Default for NativeArrayList {
@@ -23,34 +26,55 @@ impl NativeArrayList {
     #[napi(constructor)]
     pub fn new() -> Self {
         Self {
-            elements: Vec::new(),
+            elements: VecDeque::new(),
         }
     }
 
     #[napi]
     pub fn add(&mut self, env: Env, element: Unknown<'_>) -> Result<bool> {
-        self.elements.push(StoredValue::from_unknown(&env, &element)?);
+        self.elements
+            .push_back(StoredValue::from_unknown(&env, &element)?);
+        Ok(true)
+    }
+
+    #[napi(js_name = "addBatch")]
+    pub fn add_batch(&mut self, env: Env, elements: Vec<Unknown<'_>>) -> Result<bool> {
+        if elements.is_empty() {
+            return Ok(false);
+        }
+        self.elements.reserve(elements.len());
+        for elem in &elements {
+            self.elements
+                .push_back(StoredValue::from_unknown(&env, elem)?);
+        }
         Ok(true)
     }
 
     #[napi(js_name = "addFirst")]
     pub fn add_first(&mut self, env: Env, element: Unknown<'_>) -> Result<()> {
         self.elements
-            .insert(0, StoredValue::from_unknown(&env, &element)?);
+            .push_front(StoredValue::from_unknown(&env, &element)?);
         Ok(())
     }
 
     #[napi(js_name = "addLast")]
     pub fn add_last(&mut self, env: Env, element: Unknown<'_>) -> Result<()> {
-        self.elements.push(StoredValue::from_unknown(&env, &element)?);
+        self.elements
+            .push_back(StoredValue::from_unknown(&env, &element)?);
         Ok(())
     }
 
     #[napi(js_name = "addAt")]
     pub fn add_at(&mut self, env: Env, index: i64, element: Unknown<'_>) -> Result<()> {
         let idx = self.check_insert_index(index)?;
-        self.elements
-            .insert(idx, StoredValue::from_unknown(&env, &element)?);
+        let val = StoredValue::from_unknown(&env, &element)?;
+        if idx == 0 {
+            self.elements.push_front(val);
+        } else if idx == self.elements.len() {
+            self.elements.push_back(val);
+        } else {
+            self.elements.insert(idx, val);
+        }
         Ok(())
     }
 
@@ -62,7 +86,7 @@ impl NativeArrayList {
 
     #[napi(js_name = "getFirst")]
     pub fn get_first<'env>(&self, env: &'env Env) -> Result<Unknown<'env>> {
-        match self.elements.first() {
+        match self.elements.front() {
             Some(val) => val.to_unknown(env),
             None => Err(collection_empty_error("List is empty")),
         }
@@ -70,7 +94,7 @@ impl NativeArrayList {
 
     #[napi(js_name = "getLast")]
     pub fn get_last<'env>(&self, env: &'env Env) -> Result<Unknown<'env>> {
-        match self.elements.last() {
+        match self.elements.back() {
             Some(val) => val.to_unknown(env),
             None => Err(collection_empty_error("List is empty")),
         }
@@ -103,22 +127,28 @@ impl NativeArrayList {
     #[napi(js_name = "removeAt")]
     pub fn remove_at<'env>(&mut self, env: &'env Env, index: i64) -> Result<Unknown<'env>> {
         let idx = self.check_index(index)?;
-        let removed = self.elements.remove(idx);
+        let removed = if idx == 0 {
+            self.elements.pop_front()
+        } else if idx == self.elements.len() - 1 {
+            self.elements.pop_back()
+        } else {
+            self.elements.remove(idx)
+        }
+        .expect("checked index");
         removed.to_unknown(env)
     }
 
     #[napi(js_name = "removeFirst")]
     pub fn remove_first<'env>(&mut self, env: &'env Env) -> Result<Unknown<'env>> {
-        if self.elements.is_empty() {
-            return Err(collection_empty_error("List is empty"));
+        match self.elements.pop_front() {
+            Some(val) => val.to_unknown(env),
+            None => Err(collection_empty_error("List is empty")),
         }
-        let removed = self.elements.remove(0);
-        removed.to_unknown(env)
     }
 
     #[napi(js_name = "removeLast")]
     pub fn remove_last<'env>(&mut self, env: &'env Env) -> Result<Unknown<'env>> {
-        match self.elements.pop() {
+        match self.elements.pop_back() {
             Some(val) => val.to_unknown(env),
             None => Err(collection_empty_error("List is empty")),
         }
@@ -184,7 +214,12 @@ impl NativeArrayList {
             return Err(invalid_index_range_error());
         }
         let mut out = Vec::with_capacity((to_index - from_index) as usize);
-        for item in &self.elements[from_index as usize..to_index as usize] {
+        for item in self
+            .elements
+            .iter()
+            .skip(from_index as usize)
+            .take((to_index - from_index) as usize)
+        {
             out.push(item.to_unknown(env)?);
         }
         Ok(out)
@@ -210,6 +245,7 @@ impl NativeArrayList {
         Ok(None)
     }
 
+    #[inline]
     fn check_index(&self, index: i64) -> Result<usize> {
         if index < 0 || index >= self.elements.len() as i64 {
             return Err(index_out_of_bounds_error(index));
@@ -217,6 +253,7 @@ impl NativeArrayList {
         Ok(index as usize)
     }
 
+    #[inline]
     fn check_insert_index(&self, index: i64) -> Result<usize> {
         if index < 0 || index > self.elements.len() as i64 {
             return Err(index_out_of_bounds_error(index));
