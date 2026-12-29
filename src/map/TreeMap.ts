@@ -2,10 +2,10 @@ import {
 	AbstractMap,
 	type MapTypeValidationOptions,
 } from "../abstracts/AbstractMap";
+import type { Collection } from "../interfaces/Collection";
 import type { Iterator } from "../interfaces/Iterator";
-import type { ReadOnlyCollection } from "../interfaces/ReadOnlyCollection";
 import type { NavigableMap } from "../interfaces/NavigableMap";
-import { compareComparableValues } from "../utils/comparison";
+import { getMapNative, type NativeTreeMapInstance } from "../native/map";
 import { formatValidationContextValue } from "../utils/validation";
 
 export interface TreeMapOptions<K, V> extends MapTypeValidationOptions<K, V> {
@@ -13,60 +13,56 @@ export interface TreeMapOptions<K, V> extends MapTypeValidationOptions<K, V> {
 }
 
 /**
- * A sorted Map implementation that keeps entries ordered by key.
+ * A sorted Map implementation backed by a native NAPI-RS ordered table.
  *
  * Ordering is determined by a provided comparator or by default key comparison
- * for primitive/date key types.
- *
- * @template K The type of keys in this map
- * @template V The type of values in this map
+ * for primitive/date/bigint key types.
  */
 export class TreeMap<K, V>
 	extends AbstractMap<K, V>
 	implements NavigableMap<K, V>
 {
-	private readonly comparator: (a: K, b: K) => number;
-	private readonly orderedEntries: [K, V][] = [];
+	private readonly comparator?: (a: K, b: K) => number;
+	private readonly native: NativeTreeMapInstance<K, V>;
 
 	constructor(options?: TreeMapOptions<K, V>) {
 		super(options);
-		this.comparator = options?.comparator ?? this.defaultComparator;
+		if (options?.comparator !== undefined) {
+			this.comparator = options.comparator;
+		}
+		const { NativeTreeMap } = getMapNative();
+		this.native = new NativeTreeMap<K, V>(this.comparator);
 	}
 
 	override size(): number {
-		return this.orderedEntries.length;
+		return this.native.size();
 	}
 
 	override isEmpty(): boolean {
-		return this.orderedEntries.length === 0;
+		return this.native.isEmpty();
 	}
 
 	override containsKey(key: K): boolean {
-		return this.findKeyIndex(key) >= 0;
+		return this.native.containsKey(key);
 	}
 
 	override containsValue(value: V): boolean {
-		return this.orderedEntries.some(
-			([, existingValue]) => existingValue === value
-		);
+		return this.native.containsValue(value);
 	}
 
 	override get(key: K): V | undefined {
-		const index = this.findKeyIndex(key);
-		if (index < 0) {
-			return;
-		}
-		return this.entryAt(index)[1];
+		return this.native.get(key);
 	}
 
 	override put(key: K, value: V): V | undefined {
+		const sizeBefore = this.native.size();
 		this.validateKeyType(
 			key,
 			this.createValidationContext(
 				"put",
 				`key ${formatValidationContextValue(key)}`,
 				key,
-				this.size()
+				sizeBefore
 			)
 		);
 		this.validateValueType(
@@ -75,48 +71,27 @@ export class TreeMap<K, V>
 				"put",
 				`value for key ${formatValidationContextValue(key)}`,
 				value,
-				this.size()
+				sizeBefore
 			)
 		);
-
-		const index = this.findKeyIndex(key);
-		if (index >= 0) {
-			const previous = this.entryAt(index)[1];
-			this.orderedEntries[index] = [key, value];
-			return previous;
-		}
-
-		const insertionIndex = -index - 1;
-		this.orderedEntries.splice(insertionIndex, 0, [key, value]);
-		return;
+		return this.native.put(key, value);
 	}
 
 	override remove(key: K): V | undefined {
-		const index = this.findKeyIndex(key);
-		if (index < 0) {
-			return;
-		}
-
-		const [removed] = this.orderedEntries.splice(index, 1);
-
-		if (this.orderedEntries.length === 0) {
+		const removed = this.native.remove(key);
+		if (this.native.isEmpty()) {
 			this.resetTypeInference();
 		}
-
-		if (removed === undefined) {
-			throw new Error("Failed to remove entry");
-		}
-
-		return removed[1];
+		return removed;
 	}
 
 	override clear(): void {
-		this.orderedEntries.length = 0;
+		this.native.clear();
 		this.resetTypeInference();
 	}
 
 	override keyIterator(): Iterator<K> {
-		const keys = this.keys();
+		const keys = this.native.keys();
 		let index = 0;
 
 		return {
@@ -135,7 +110,7 @@ export class TreeMap<K, V>
 	}
 
 	override valueIterator(): Iterator<V> {
-		const values = this.orderedEntries.map(([, value]) => value);
+		const values = this.native.values();
 		let index = 0;
 
 		return {
@@ -154,7 +129,7 @@ export class TreeMap<K, V>
 	}
 
 	override values(): Collection<V> {
-		const valueArray = this.orderedEntries.map(([, value]) => value);
+		const valueArray = this.native.values();
 
 		return {
 			size: () => valueArray.length,
@@ -204,109 +179,59 @@ export class TreeMap<K, V>
 	}
 
 	override keys(): K[] {
-		return this.orderedEntries.map(([key]) => key);
+		return this.native.keys();
 	}
 
 	override entries(): [K, V][] {
-		return [...this.orderedEntries];
+		return this.native.entries();
 	}
 
 	firstKey(): K {
-		if (this.orderedEntries.length === 0) {
-			throw new Error("Map is empty");
-		}
-		return this.entryAt(0)[0];
+		return this.native.firstKey();
 	}
 
 	lastKey(): K {
-		if (this.orderedEntries.length === 0) {
-			throw new Error("Map is empty");
-		}
-		return this.entryAt(this.orderedEntries.length - 1)[0];
+		return this.native.lastKey();
 	}
 
 	firstEntry(): [K, V] {
-		if (this.orderedEntries.length === 0) {
-			throw new Error("Map is empty");
-		}
-		const [key, value] = this.entryAt(0);
-		return [key, value];
+		return this.native.firstEntry();
 	}
 
 	lastEntry(): [K, V] {
-		if (this.orderedEntries.length === 0) {
-			throw new Error("Map is empty");
-		}
-		const [key, value] = this.entryAt(this.orderedEntries.length - 1);
-		return [key, value];
+		return this.native.lastEntry();
 	}
 
 	pollFirstEntry(): [K, V] | undefined {
-		if (this.orderedEntries.length === 0) {
-			return;
-		}
-		const removed = this.orderedEntries.shift();
-		if (removed === undefined) {
-			return;
-		}
-		if (this.orderedEntries.length === 0) {
+		const removed = this.native.pollFirstEntry();
+		if (this.native.isEmpty()) {
 			this.resetTypeInference();
 		}
 		return removed;
 	}
 
 	pollLastEntry(): [K, V] | undefined {
-		if (this.orderedEntries.length === 0) {
-			return;
-		}
-		const removed = this.orderedEntries.pop();
-		if (removed === undefined) {
-			return;
-		}
-		if (this.orderedEntries.length === 0) {
+		const removed = this.native.pollLastEntry();
+		if (this.native.isEmpty()) {
 			this.resetTypeInference();
 		}
 		return removed;
 	}
 
 	lowerKey(key: K): K | undefined {
-		const index = this.lowerIndex(key);
-		if (index < 0) {
-			return;
-		}
-		return this.entryAt(index)[0];
+		return this.native.lowerKey(key);
 	}
 
 	floorKey(key: K): K | undefined {
-		const index = this.findKeyIndex(key);
-		if (index >= 0) {
-			return this.entryAt(index)[0];
-		}
-		const floorIndex = -index - 2;
-		if (floorIndex < 0) {
-			return;
-		}
-		return this.entryAt(floorIndex)[0];
+		return this.native.floorKey(key);
 	}
 
 	ceilingKey(key: K): K | undefined {
-		const index = this.findKeyIndex(key);
-		if (index >= 0) {
-			return this.entryAt(index)[0];
-		}
-		const ceilingIndex = -index - 1;
-		if (ceilingIndex >= this.orderedEntries.length) {
-			return;
-		}
-		return this.entryAt(ceilingIndex)[0];
+		return this.native.ceilingKey(key);
 	}
 
 	higherKey(key: K): K | undefined {
-		const index = this.higherIndex(key);
-		if (index >= this.orderedEntries.length) {
-			return;
-		}
-		return this.entryAt(index)[0];
+		return this.native.higherKey(key);
 	}
 
 	subMap(
@@ -316,78 +241,41 @@ export class TreeMap<K, V>
 		toInclusive = false
 	): TreeMap<K, V> {
 		const result = this.createCompatibleMap();
-
-		for (const [key, value] of this.orderedEntries) {
-			const fromCmp = this.comparator(key, fromKey);
-			const toCmp = this.comparator(key, toKey);
-			const inLower = fromInclusive ? fromCmp >= 0 : fromCmp > 0;
-			const inUpper = toInclusive ? toCmp <= 0 : toCmp < 0;
-			if (inLower && inUpper) {
-				result.put(key, value);
-			}
+		for (const [key, value] of this.native.subMapEntries(
+			fromKey,
+			toKey,
+			fromInclusive,
+			toInclusive
+		)) {
+			result.put(key, value);
 		}
-
 		return result;
 	}
 
 	headMap(toKey: K, inclusive = false): TreeMap<K, V> {
 		const result = this.createCompatibleMap();
-
-		for (const [key, value] of this.orderedEntries) {
-			const cmp = this.comparator(key, toKey);
-			if (cmp < 0 || (inclusive && cmp === 0)) {
-				result.put(key, value);
-			} else {
-				break;
-			}
+		for (const [key, value] of this.native.headMapEntries(toKey, inclusive)) {
+			result.put(key, value);
 		}
-
 		return result;
 	}
 
 	tailMap(fromKey: K, inclusive = true): TreeMap<K, V> {
 		const result = this.createCompatibleMap();
-
-		for (const [key, value] of this.orderedEntries) {
-			const cmp = this.comparator(key, fromKey);
-			if (cmp > 0 || (inclusive && cmp === 0)) {
-				result.put(key, value);
-			}
+		for (const [key, value] of this.native.tailMapEntries(fromKey, inclusive)) {
+			result.put(key, value);
 		}
-
 		return result;
-	}
-
-	private entryAt(index: number): [K, V] {
-		const entry = this.orderedEntries[index];
-		if (entry === undefined) {
-			throw new Error(`Invalid entry index: ${index}`);
-		}
-		return entry;
-	}
-
-	private lowerIndex(key: K): number {
-		const index = this.findKeyIndex(key);
-		if (index >= 0) {
-			return index - 1;
-		}
-		return -index - 2;
-	}
-
-	private higherIndex(key: K): number {
-		const index = this.findKeyIndex(key);
-		if (index >= 0) {
-			return index + 1;
-		}
-		return -index - 1;
 	}
 
 	private createCompatibleMap(): TreeMap<K, V> {
 		const options: TreeMapOptions<K, V> = {
-			comparator: this.comparator,
 			strict: this.strict,
 		};
 
+		if (this.comparator !== undefined) {
+			options.comparator = this.comparator;
+		}
 		if (this.keySchema !== undefined) {
 			options.keySchema = this.keySchema;
 		}
@@ -403,33 +291,4 @@ export class TreeMap<K, V>
 
 		return new TreeMap<K, V>(options);
 	}
-
-	/**
-	 * Returns the found index, or insertion point encoded as `-(index + 1)`.
-	 */
-	private findKeyIndex(key: K): number {
-		let low = 0;
-		let high = this.orderedEntries.length - 1;
-
-		while (low <= high) {
-			const mid = Math.floor((low + high) / 2);
-			const midEntry = this.entryAt(mid);
-			const cmp = this.comparator(key, midEntry[0]);
-
-			if (cmp === 0) {
-				return mid;
-			}
-
-			if (cmp < 0) {
-				high = mid - 1;
-			} else {
-				low = mid + 1;
-			}
-		}
-
-		return -(low + 1);
-	}
-
-	private readonly defaultComparator = (a: K, b: K): number =>
-		compareComparableValues(a, b, "key");
 }
