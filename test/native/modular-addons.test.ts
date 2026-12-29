@@ -14,16 +14,17 @@ import {
 } from "../../src/index";
 import { resolveNativeModulePath } from "../../src/native/loader";
 
-const MODULES = ["list", "map", "set", "queue", "stack"] as const;
+const MODULES = ["list", "map", "set", "queue", "stack", "utils"] as const;
 
 describe("Modular NAPI-RS native addons", () => {
-	it("resolves an independent .node binary for every collection module", () => {
+	it("resolves an independent .node binary for every modular crate", () => {
 		const paths = MODULES.map((mod) => resolveNativeModulePath(mod));
 		for (const p of paths) {
 			expect(p).toBeDefined();
-			expect(p).toMatch(/ts-collections-(list|map|set|queue|stack)\..+\.node$/);
+			expect(p).toMatch(
+				/ts-collections-(list|map|set|queue|stack|utils)\..+\.node$/
+			);
 		}
-		// Ensure all 5 paths are distinct binaries.
 		expect(new Set(paths).size).toBe(MODULES.length);
 	});
 
@@ -45,17 +46,19 @@ describe("Modular NAPI-RS native addons", () => {
 		expect(parsed.loaded[0]).toContain("ts-collections-list");
 	});
 
-	it("preserves BigInt, Date, Symbol, NaN, -0, frozen object, and UTF-16 semantics", () => {
+	it("preserves BigInt, Date identity, Symbol, NaN, -0, frozen object, long string, and UTF-16 semantics", () => {
 		const map = new HashMap<unknown, unknown>({ strict: false });
 		const frozen = Object.freeze({ id: 7 });
 		const sym = Symbol.for("ts-collections-native-test");
 		const big = 90071992547409931234567890n;
+		const longStr = "x".repeat(300);
 
 		map.put(frozen, "frozen");
 		map.put(sym, "symbol");
 		map.put(big, "bigint");
 		map.put(Number.NaN, "nan");
 		map.put(-0, "zero");
+		map.put(longStr, "long");
 
 		expect(map.get(frozen)).toBe("frozen");
 		expect(map.get({ id: 7 })).toBeUndefined();
@@ -63,6 +66,7 @@ describe("Modular NAPI-RS native addons", () => {
 		expect(map.get(big)).toBe("bigint");
 		expect(map.get(Number.NaN)).toBe("nan");
 		expect(map.get(0)).toBe("zero");
+		expect(map.get(longStr)).toBe("long");
 
 		const set = new HashSet<unknown>({ strict: false });
 		expect(set.add(big)).toBe(true);
@@ -71,7 +75,8 @@ describe("Modular NAPI-RS native addons", () => {
 		expect(set.add(Number.NaN)).toBe(false);
 		expect(set.add(frozen)).toBe(true);
 		expect(set.add(frozen)).toBe(false);
-		expect(set.contains(frozen)).toBe(true);
+		expect(set.add(longStr)).toBe(true);
+		expect(set.contains(longStr)).toBe(true);
 		expect(set.contains(sym)).toBe(false);
 
 		const treeSet = new TreeSet<bigint>({ strict: false });
@@ -94,6 +99,41 @@ describe("Modular NAPI-RS native addons", () => {
 		utf16Set.add("\uE000");
 		utf16Set.add("\u{1F600}");
 		expect(utf16Set.toArray()).toEqual(["\u{1F600}", "\uE000"]);
+	});
+
+	it("handles VecDeque ArrayList ring-buffer ends and batched addAll", () => {
+		const list = new ArrayList<number>({ strict: false });
+		expect(list.addAll([])).toBe(false);
+		expect(list.addAll([2, 3, 4])).toBe(true);
+		list.addFirst(1);
+		list.addFirst(0);
+		list.addLast(5);
+		expect(list.toArray()).toEqual([0, 1, 2, 3, 4, 5]);
+		expect(list.removeFirst()).toBe(0);
+		expect(list.removeLast()).toBe(5);
+		expect(list.get(0)).toBe(1);
+		expect(list.get(3)).toBe(4);
+		expect(list.toArray()).toEqual([1, 2, 3, 4]);
+	});
+
+	it("enforces ComparatorRequiredError on mixed key types in BTree TreeMap/TreeSet", () => {
+		const map = new TreeMap<unknown, number>({ strict: false });
+		map.put(1, 10);
+		expect(() => map.put("two", 20)).toThrow(
+			"Comparator is required for non-primitive key types"
+		);
+		map.clear();
+		map.put("two", 20);
+		expect(map.get("two")).toBe(20);
+
+		const set = new TreeSet<unknown>({ strict: false });
+		set.add(1);
+		expect(() => set.add("two")).toThrow(
+			"Comparator is required for non-primitive element types"
+		);
+		set.clear();
+		set.add("ok");
+		expect(set.contains("ok")).toBe(true);
 	});
 
 	it("propagates JS comparator errors and rolls back failed PriorityQueue offer", () => {
