@@ -29,8 +29,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - name: Check whether package version changed
         id: version_check
@@ -97,6 +95,14 @@ jobs:
       - name: Install dependencies
         if: steps.version_check.outputs.publish == 'true' && steps.registry_check.outputs.should_publish == 'true'
         run: pnpm install --frozen-lockfile
+
+      - name: Setup Rust toolchain
+        if: steps.version_check.outputs.publish == 'true' && steps.registry_check.outputs.should_publish == 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build native addons
+        if: steps.version_check.outputs.publish == 'true' && steps.registry_check.outputs.should_publish == 'true'
+        run: pnpm build:native
 
       - name: Run tests
         if: steps.version_check.outputs.publish == 'true' && steps.registry_check.outputs.should_publish == 'true'
