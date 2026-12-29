@@ -8,11 +8,64 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./list": {
+      "types": "./dist/list/index.d.ts",
+      "import": "./dist/list.js",
+      "require": "./dist/list.cjs"
+    },
+    "./map": {
+      "types": "./dist/map/index.d.ts",
+      "import": "./dist/map.js",
+      "require": "./dist/map.cjs"
+    },
+    "./set": {
+      "types": "./dist/set/index.d.ts",
+      "import": "./dist/set.js",
+      "require": "./dist/set.cjs"
+    },
+    "./queue": {
+      "types": "./dist/queue/index.d.ts",
+      "import": "./dist/queue.js",
+      "require": "./dist/queue.cjs"
+    },
+    "./stack": {
+      "types": "./dist/stack/index.d.ts",
+      "import": "./dist/stack.js",
+      "require": "./dist/stack.cjs"
+    },
+    "./errors": {
+      "types": "./dist/errors/index.d.ts",
+      "import": "./dist/errors.js",
+      "require": "./dist/errors.cjs"
+    },
+    "./utils": {
+      "types": "./dist/utils/index.d.ts",
+      "import": "./dist/utils.js",
+      "require": "./dist/utils.cjs"
+    },
+    "./interfaces": {
+      "types": "./dist/interfaces/index.d.ts",
+      "import": "./dist/interfaces.js",
+      "require": "./dist/interfaces.cjs"
+    },
+    "./abstracts": {
+      "types": "./dist/abstracts/index.d.ts",
+      "import": "./dist/abstracts.js",
+      "require": "./dist/abstracts.cjs"
     }
   },
   "scripts": {
-    "build": "tsup",
+    "build": "pnpm build:native && pnpm build:js",
+    "build:js": "tsup && tsc --emitDeclarationOnly --noEmitOnError false --outDir dist",
+    "build:native": "node scripts/build-native.mjs",
+    "build:native:list": "node scripts/build-native.mjs list",
+    "build:native:map": "node scripts/build-native.mjs map",
+    "build:native:set": "node scripts/build-native.mjs set",
+    "build:native:queue": "node scripts/build-native.mjs queue",
+    "build:native:stack": "node scripts/build-native.mjs stack",
     "test": "vitest",
     "test:coverage": "vitest --coverage",
     "lint:fix": "eslint src --fix",
@@ -90,6 +143,7 @@
   },
   "files": [
     "dist",
+    "native",
     "README.md",
     "LICENSE",
     "CHANGELOG.md",

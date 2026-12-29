@@ -8,7 +8,17 @@ export type NativeModuleName = "list" | "map" | "set" | "queue" | "stack";
 const moduleCache = new Map<NativeModuleName, unknown>();
 
 function getBaseDir(): string {
+	if (typeof __dirname === "string") {
+		return __dirname;
+	}
 	return dirname(fileURLToPath(import.meta.url));
+}
+
+function getModuleRequire(): NodeRequire {
+	if (typeof __filename === "string") {
+		return createRequire(__filename);
+	}
+	return createRequire(import.meta.url);
 }
 
 function getTargetSuffix(): string {
@@ -51,7 +61,7 @@ export function loadNativeModule<T>(moduleName: NativeModuleName): T {
 		);
 	}
 
-	const requireFn = createRequire(import.meta.url);
+	const requireFn = getModuleRequire();
 	const loaded = requireFn(resolvedPath) as T;
 	moduleCache.set(moduleName, loaded);
 	return loaded;
