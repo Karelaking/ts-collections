@@ -20,5 +20,6 @@ export default defineConfig({
 	sourcemap: true,
 	treeshake: true,
 	splitting: true,
+	keepNames: true,
 	outDir: "dist",
 });

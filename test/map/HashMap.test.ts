@@ -101,24 +101,27 @@ describe("HashMap - Core Methods", () => {
       let thrownError: unknown;
 
       try {
-        strictMap.put(123 as any, "text" as any);
+        strictMap.put(
+          123 as unknown as string,
+          "text" as unknown as number,
+        );
       } catch (error) {
         thrownError = error;
       }
 
-      expect(thrownError).toBeInstanceOf(TypeError);
+      expect(thrownError).toBeInstanceOf(Error);
+      expect((thrownError as Error).name).toBe("ValidationError");
       expect((thrownError as Error).message).toContain(
-        "HashMap.put() validation failed",
+        "HashMap.put() key validation failed",
       );
-      expect((thrownError as Error).message).toContain(
-        "Expected string for key 123, but got number 123",
-      );
-      expect((thrownError as Error).message).toContain(
-        "size before operation: 0",
-      );
-      const cause = (thrownError as Error & { cause?: unknown }).cause;
-      expect(cause).toBeInstanceOf(Error);
-      expect((cause as Error).name).toBe("ZodError");
+      const validationError = thrownError as Error & {
+        issues?: unknown[];
+        originalError?: unknown;
+      };
+      expect(validationError.issues).toBeDefined();
+      expect(validationError.issues?.length).toBeGreaterThan(0);
+      expect(validationError.originalError).toBeInstanceOf(Error);
+      expect((validationError.originalError as Error).name).toBe("ZodError");
     });
   });
 
