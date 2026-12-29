@@ -3,6 +3,7 @@
 //! UTF-16 `string`, `bigint`, `boolean`, and non-NaN `Date`).
 
 use std::cmp::Ordering;
+use std::rc::Rc;
 
 use napi::{sys, Result};
 
@@ -23,8 +24,8 @@ pub enum DefaultOrdKey {
     Null,
     Undefined,
     Number(f64),
-    String(Box<[u16]>),
-    BigInt(Box<BigIntValue>),
+    String(Rc<[u16]>),
+    BigInt(Rc<BigIntValue>),
     Boolean(bool),
     Date(f64),
 }
@@ -38,8 +39,8 @@ impl DefaultOrdKey {
                 let normalized = if *n == 0.0 { 0.0 } else { *n };
                 Ok(Some(Self::Number(normalized)))
             }
-            StoredValue::String(s) => Ok(Some(Self::String(s.clone()))),
-            StoredValue::BigInt(bi) => Ok(Some(Self::BigInt(bi.clone()))),
+            StoredValue::String(s) => Ok(Some(Self::String(Rc::clone(s)))),
+            StoredValue::BigInt(bi) => Ok(Some(Self::BigInt(Rc::clone(bi)))),
             StoredValue::Boolean(b) => Ok(Some(Self::Boolean(*b))),
             StoredValue::Ref(_) => {
                 if let Some(t) = value.as_date_time(env)? {

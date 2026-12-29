@@ -2,7 +2,7 @@
 //! and strict (`===`) value equality with O(1) average lookup/insert/remove.
 
 use napi::bindgen_prelude::Unknown;
-use napi::{sys, Env, Result};
+use napi::{sys, Env, JsValue, Result};
 use napi_derive::napi;
 use rustc_hash::FxHashMap;
 use ts_collections_core::{create_js_tuple2, ObjectIdTable, PrimitiveKey, StoredValue};
@@ -52,6 +52,24 @@ impl NativeHashMap {
         for &slot in &self.symbol_slots {
             if let Some(ref node) = self.nodes[slot] {
                 if node.key.strict_equals(env, key)? {
+                    return Ok(Some(slot));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Zero-`napi_ref` lookup directly from a raw `napi_value`.
+    fn find_slot_raw(&self, env: sys::napi_env, raw_key: sys::napi_value) -> Result<Option<usize>> {
+        if let Some(pk) = StoredValue::try_primitive_key_from_raw(env, raw_key)? {
+            return Ok(self.prim_index.get(&pk).copied());
+        }
+        if let Some(id) = self.obj_ids.get_id(env, raw_key)? {
+            return Ok(self.obj_index.get(&id).copied());
+        }
+        for &slot in &self.symbol_slots {
+            if let Some(ref node) = self.nodes[slot] {
+                if node.key.strict_equals_raw(env, raw_key)? {
                     return Ok(Some(slot));
                 }
             }
@@ -197,8 +215,7 @@ impl NativeHashMap {
 
     #[napi]
     pub fn get<'env>(&self, env: &'env Env, key: Unknown<'_>) -> Result<Unknown<'env>> {
-        let stored_key = StoredValue::from_unknown(env, &key)?;
-        if let Some(slot) = self.find_slot(env.raw(), &stored_key)? {
+        if let Some(slot) = self.find_slot_raw(env.raw(), key.raw())? {
             return self.nodes[slot]
                 .as_ref()
                 .expect("valid slot")
@@ -210,8 +227,7 @@ impl NativeHashMap {
 
     #[napi]
     pub fn remove<'env>(&mut self, env: &'env Env, key: Unknown<'_>) -> Result<Unknown<'env>> {
-        let stored_key = StoredValue::from_unknown(env, &key)?;
-        if let Some(slot) = self.find_slot(env.raw(), &stored_key)? {
+        if let Some(slot) = self.find_slot_raw(env.raw(), key.raw())? {
             let node = self.unlink_and_take(slot);
             return node.value.to_unknown(env);
         }
@@ -220,18 +236,17 @@ impl NativeHashMap {
 
     #[napi(js_name = "containsKey")]
     pub fn contains_key(&self, env: Env, key: Unknown<'_>) -> Result<bool> {
-        let stored_key = StoredValue::from_unknown(&env, &key)?;
-        Ok(self.find_slot(env.raw(), &stored_key)?.is_some())
+        Ok(self.find_slot_raw(env.raw(), key.raw())?.is_some())
     }
 
     #[napi(js_name = "containsValue")]
     pub fn contains_value(&self, env: Env, value: Unknown<'_>) -> Result<bool> {
-        let target = StoredValue::from_unknown(&env, &value)?;
         let raw_env = env.raw();
+        let raw_target = value.raw();
         let mut curr = self.head;
         while let Some(slot) = curr {
             let node = self.nodes[slot].as_ref().expect("valid slot");
-            if node.value.strict_equals(raw_env, &target)? {
+            if node.value.strict_equals_raw(raw_env, raw_target)? {
                 return Ok(true);
             }
             curr = node.next;

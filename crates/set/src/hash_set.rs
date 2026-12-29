@@ -2,7 +2,7 @@
 //! with O(1) average add/remove/contains.
 
 use napi::bindgen_prelude::Unknown;
-use napi::{sys, Env, Result};
+use napi::{sys, Env, JsValue, Result};
 use napi_derive::napi;
 use rustc_hash::FxHashMap;
 use ts_collections_core::{ObjectIdTable, PrimitiveKey, StoredValue};
@@ -51,6 +51,23 @@ impl NativeHashSet {
         for &slot in &self.symbol_slots {
             if let Some(ref node) = self.nodes[slot] {
                 if node.value.strict_equals(env, value)? {
+                    return Ok(Some(slot));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn find_slot_raw(&self, env: sys::napi_env, raw_val: sys::napi_value) -> Result<Option<usize>> {
+        if let Some(pk) = StoredValue::try_primitive_key_from_raw(env, raw_val)? {
+            return Ok(self.prim_index.get(&pk).copied());
+        }
+        if let Some(id) = self.obj_ids.get_id(env, raw_val)? {
+            return Ok(self.obj_index.get(&id).copied());
+        }
+        for &slot in &self.symbol_slots {
+            if let Some(ref node) = self.nodes[slot] {
+                if node.value.strict_equals_raw(env, raw_val)? {
                     return Ok(Some(slot));
                 }
             }
@@ -183,8 +200,7 @@ impl NativeHashSet {
 
     #[napi]
     pub fn remove(&mut self, env: Env, element: Unknown<'_>) -> Result<bool> {
-        let stored = StoredValue::from_unknown(&env, &element)?;
-        if let Some(slot) = self.find_slot(env.raw(), &stored)? {
+        if let Some(slot) = self.find_slot_raw(env.raw(), element.raw())? {
             self.unlink_and_take(slot);
             Ok(true)
         } else {
@@ -194,8 +210,7 @@ impl NativeHashSet {
 
     #[napi]
     pub fn contains(&self, env: Env, element: Unknown<'_>) -> Result<bool> {
-        let stored = StoredValue::from_unknown(&env, &element)?;
-        Ok(self.find_slot(env.raw(), &stored)?.is_some())
+        Ok(self.find_slot_raw(env.raw(), element.raw())?.is_some())
     }
 
     #[napi]

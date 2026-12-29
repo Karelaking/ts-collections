@@ -225,9 +225,9 @@ pub enum PrimitiveKey {
     Boolean(bool),
     /// Canonical IEEE-754 bits (`-0.0` normalized to `+0.0`, all `NaN`s normalized).
     Number(u64),
-    /// Lossless UTF-16 code units.
-    String(Box<[u16]>),
-    BigInt(Box<BigIntValue>),
+    /// Lossless UTF-16 code units shared via `Rc` for zero-alloc key cloning.
+    String(Rc<[u16]>),
+    BigInt(Rc<BigIntValue>),
 }
 
 /// Canonicalize an `f64` for `SameValueZero` equality and hashing.
@@ -250,8 +250,8 @@ pub enum StoredValue {
     Boolean(bool),
     Number(f64),
     /// Lossless UTF-16 code units matching JS string equality and `<`/`>` ordering.
-    String(Box<[u16]>),
-    BigInt(Box<BigIntValue>),
+    String(Rc<[u16]>),
+    BigInt(Rc<BigIntValue>),
     Ref(Rc<RefInner>),
 }
 
@@ -297,7 +297,7 @@ impl StoredValue {
                 };
                 check_napi(status, "string utf16 short read")?;
                 if written < SHORT_STRING_BUF_LEN - 1 {
-                    return Ok(Self::String(stack_buf[..written].into()));
+                    return Ok(Self::String(Rc::from(&stack_buf[..written])));
                 }
                 // Fallback for strings that may have been truncated by the stack buffer.
                 let mut len: usize = 0;
@@ -317,10 +317,10 @@ impl StoredValue {
                 };
                 check_napi(status, "string utf16 copy")?;
                 buf.truncate(len);
-                Ok(Self::String(buf.into_boxed_slice()))
+                Ok(Self::String(Rc::from(buf)))
             }
             sys::ValueType::napi_bigint => {
-                Ok(Self::BigInt(Box::new(BigIntValue::from_raw(env, value)?)))
+                Ok(Self::BigInt(Rc::new(BigIntValue::from_raw(env, value)?)))
             }
             sys::ValueType::napi_symbol => {
                 Ok(Self::Ref(Rc::new(RefInner::new(env, value, true)?)))
@@ -378,7 +378,7 @@ impl StoredValue {
         Ok(unsafe { Unknown::from_raw_unchecked(env.raw(), raw) })
     }
 
-    /// Returns a `PrimitiveKey` if this value is a primitive.
+    /// Returns a `PrimitiveKey` if this value is a primitive (`Rc::clone` — zero heap alloc).
     #[inline]
     pub fn as_primitive_key(&self) -> Option<PrimitiveKey> {
         match self {
@@ -386,9 +386,87 @@ impl StoredValue {
             Self::Null => Some(PrimitiveKey::Null),
             Self::Boolean(b) => Some(PrimitiveKey::Boolean(*b)),
             Self::Number(n) => Some(PrimitiveKey::Number(canonical_number_bits(*n))),
-            Self::String(s) => Some(PrimitiveKey::String(s.clone())),
-            Self::BigInt(bi) => Some(PrimitiveKey::BigInt(bi.clone())),
+            Self::String(s) => Some(PrimitiveKey::String(Rc::clone(s))),
+            Self::BigInt(bi) => Some(PrimitiveKey::BigInt(Rc::clone(bi))),
             Self::Ref(_) => None,
+        }
+    }
+
+    /// Reads a JS value into a `PrimitiveKey` without allocating a `napi_ref` for
+    /// non-primitives (returns `Ok(None)` for objects, functions, and symbols).
+    #[inline]
+    pub fn try_primitive_key_from_raw(
+        env: sys::napi_env,
+        value: sys::napi_value,
+    ) -> Result<Option<PrimitiveKey>> {
+        let mut value_type = sys::ValueType::napi_undefined;
+        check_napi(unsafe { sys::napi_typeof(env, value, &mut value_type) }, "typeof")?;
+        match value_type {
+            sys::ValueType::napi_undefined => Ok(Some(PrimitiveKey::Undefined)),
+            sys::ValueType::napi_null => Ok(Some(PrimitiveKey::Null)),
+            sys::ValueType::napi_boolean => {
+                let mut b = false;
+                check_napi(unsafe { sys::napi_get_value_bool(env, value, &mut b) }, "get bool")?;
+                Ok(Some(PrimitiveKey::Boolean(b)))
+            }
+            sys::ValueType::napi_number => {
+                let mut n = 0.0f64;
+                check_napi(unsafe { sys::napi_get_value_double(env, value, &mut n) }, "get double")?;
+                Ok(Some(PrimitiveKey::Number(canonical_number_bits(n))))
+            }
+            sys::ValueType::napi_string => {
+                let mut stack_buf = [0u16; SHORT_STRING_BUF_LEN];
+                let mut written: usize = 0;
+                check_napi(
+                    unsafe {
+                        sys::napi_get_value_string_utf16(
+                            env,
+                            value,
+                            stack_buf.as_mut_ptr(),
+                            SHORT_STRING_BUF_LEN,
+                            &mut written,
+                        )
+                    },
+                    "string utf16 short read",
+                )?;
+                if written < SHORT_STRING_BUF_LEN - 1 {
+                    return Ok(Some(PrimitiveKey::String(Rc::from(&stack_buf[..written]))));
+                }
+                let mut len: usize = 0;
+                check_napi(
+                    unsafe { sys::napi_get_value_string_utf16(env, value, ptr::null_mut(), 0, &mut len) },
+                    "string utf16 length",
+                )?;
+                let mut buf = vec![0u16; len + 1];
+                check_napi(
+                    unsafe {
+                        sys::napi_get_value_string_utf16(env, value, buf.as_mut_ptr(), len + 1, &mut len)
+                    },
+                    "string utf16 copy",
+                )?;
+                buf.truncate(len);
+                Ok(Some(PrimitiveKey::String(Rc::from(buf))))
+            }
+            sys::ValueType::napi_bigint => {
+                Ok(Some(PrimitiveKey::BigInt(Rc::new(BigIntValue::from_raw(env, value)?))))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Strict JS equality (`===`) against an unreferenced raw `napi_value`
+    /// without allocating a temporary `napi_ref`.
+    #[inline]
+    pub fn strict_equals_raw(&self, env: sys::napi_env, other: sys::napi_value) -> Result<bool> {
+        match self {
+            Self::Ref(inner) => {
+                let self_raw = inner.get_raw(env)?;
+                raw_strict_equals(env, self_raw, other)
+            }
+            _ => {
+                let self_raw = self.to_raw(env)?;
+                raw_strict_equals(env, self_raw, other)
+            }
         }
     }
 
