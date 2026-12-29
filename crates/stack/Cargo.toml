@@ -1,0 +1,16 @@
+[package]
+name = "ts-collections-stack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+napi = { workspace = true }
+napi-derive = { workspace = true }
+ts-collections-core = { workspace = true }
+
+[build-dependencies]
+napi-build = { workspace = true }

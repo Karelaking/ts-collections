@@ -4,38 +4,21 @@ import {
 } from "../abstracts/AbstractStack";
 import type { Iterator } from "../interfaces/Iterator";
 import type { Stack } from "../interfaces/Stack";
-import { LinkedList } from "../list/LinkedList";
+import { getStackNative, type NativeStackInstance } from "../native/stack";
 
 /**
- * A linked list-based Stack implementation with LIFO semantics.
- * Uses a doubly linked list internally for O(1) push and pop operations.
- * Includes automatic runtime type validation by default.
- *
- * ### Error behavior
- * - `pop()` and `peek()` return `undefined` when the stack is empty.
- * - Iterator `next()` throws when no elements remain.
- *
- * @typeParam T - The element type stored in the stack.
- *
- * @example
- * const stack = new LinkedStack<number>();
- * stack.push(1);
- * stack.push(2);
- * console.log(stack.pop()); // 2
- * console.log(stack.peek()); // 1
+ * A linked list-based Stack implementation backed by a native NAPI-RS LIFO engine.
+ * Provides O(1) push, pop, and peek with automatic runtime type validation.
  */
 export class LinkedStack<T> extends AbstractStack<T> implements Stack<T> {
-	private readonly list: LinkedList<T>;
+	private readonly native: NativeStackInstance<T>;
 
 	constructor(options?: TypeValidationOptions<T>) {
 		super(options);
-		this.list = new LinkedList<T>(options);
+		const { NativeLinkedStack } = getStackNative();
+		this.native = new NativeLinkedStack<T>();
 	}
 
-	/**
-	 * Pushes an element onto the top of the stack.
-	 * @returns true if the element was pushed
-	 */
 	override push(element: T): boolean {
 		this.validateElementType(
 			element,
@@ -43,90 +26,71 @@ export class LinkedStack<T> extends AbstractStack<T> implements Stack<T> {
 				"push",
 				"stack element",
 				element,
-				this.list.size()
+				this.native.size()
 			)
 		);
-		this.list.addFirst(element);
-		return true;
+		return this.native.push(element);
 	}
 
-	/**
-	 * Removes and returns the top element of the stack.
-	 * @returns The top element, or undefined if the stack is empty
-	 */
 	override pop(): T | undefined {
-		if (this.list.isEmpty()) {
+		if (this.native.isEmpty()) {
 			return;
 		}
-
-		const value = this.list.removeFirst();
-
-		if (this.list.isEmpty()) {
+		const value = this.native.pop();
+		if (this.native.isEmpty()) {
 			this.resetTypeInference();
 		}
-
 		return value;
 	}
 
-	/**
-	 * Retrieves, but does not remove, the top element of the stack.
-	 * @returns The top element, or undefined if the stack is empty
-	 */
 	override peek(): T | undefined {
-		if (this.list.isEmpty()) {
+		if (this.native.isEmpty()) {
 			return;
 		}
-		return this.list.getFirst();
+		return this.native.peek();
 	}
 
-	/**
-	 * Returns the number of elements in the stack.
-	 */
 	override size(): number {
-		return this.list.size();
+		return this.native.size();
 	}
 
-	/**
-	 * Removes all elements from the stack.
-	 */
 	override clear(): void {
-		this.list.clear();
+		this.native.clear();
 		this.resetTypeInference();
 	}
 
-	/**
-	 * Returns true if the stack contains the specified element.
-	 */
 	override contains(element: T): boolean {
-		return this.list.contains(element);
+		return this.native.contains(element);
 	}
 
-	/**
-	 * Removes the first occurrence of the specified element from the stack.
-	 * @returns true if an element was removed
-	 */
 	override remove(element: T): boolean {
-		const removed = this.list.remove(element);
-		if (this.list.isEmpty()) {
+		const removed = this.native.remove(element);
+		if (this.native.isEmpty()) {
 			this.resetTypeInference();
 		}
 		return removed;
 	}
 
-	/**
-	 * Returns an iterator over the stack elements from top to bottom.
-	 */
 	override iterator(): Iterator<T> {
-		return this.list.iterator();
+		const snapshot = this.native.toArray();
+		let index = 0;
+
+		return {
+			hasNext: () => index < snapshot.length,
+			next: () => {
+				if (index >= snapshot.length) {
+					throw new Error("No more elements");
+				}
+				return snapshot[index++] as T;
+			},
+		};
 	}
 
 	override get length(): number {
 		return this.size();
 	}
-	/**
-	 * Returns an array containing all stack elements from top to bottom.
-	 */
+
 	override toArray(): T[] {
-		return this.list.toArray();
+		return this.native.toArray();
 	}
 }

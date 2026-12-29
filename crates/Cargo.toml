@@ -3,6 +3,10 @@ resolver = "2"
 members = [
     "core",
     "list",
+    "map",
+    "set",
+    "queue",
+    "stack",
 ]
 
 [workspace.package]

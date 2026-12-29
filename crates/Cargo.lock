@@ -283,6 +283,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "ts-collections-map"
+version = "1.0.1"
+dependencies = [
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "ts-collections-core",
+]
+
+[[package]]
+name = "ts-collections-queue"
+version = "1.0.1"
+dependencies = [
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "ts-collections-core",
+]
+
+[[package]]
+name = "ts-collections-set"
+version = "1.0.1"
+dependencies = [
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "ts-collections-core",
+]
+
+[[package]]
+name = "ts-collections-stack"
+version = "1.0.1"
+dependencies = [
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "ts-collections-core",
+]
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
