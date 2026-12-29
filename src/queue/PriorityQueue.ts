@@ -5,27 +5,25 @@ import {
 import { CollectionEmptyError } from "../errors";
 import type { Iterator } from "../interfaces/Iterator";
 import type { Queue } from "../interfaces/Queue";
-import { compareComparableValues } from "../utils/comparison";
+import { getQueueNative, type NativeQueueInstance } from "../native/queue";
 
 export interface PriorityQueueOptions<T> extends TypeValidationOptions<T> {
 	comparator?: (a: T, b: T) => number;
 }
 
 /**
- * A priority-based queue implementation backed by a binary heap.
+ * A priority-based queue implementation backed by a native NAPI-RS binary min-heap.
  *
- * Default behavior is min-heap ordering for comparable primitive values.
+ * Default behavior is min-heap ordering for comparable primitive/date/bigint values.
  * For custom ordering or non-primitive values, provide a comparator.
- *
- * @template T The type of elements in this queue
  */
 export class PriorityQueue<T> extends AbstractQueue<T> implements Queue<T> {
-	private readonly heap: T[] = [];
-	private readonly comparator: (a: T, b: T) => number;
+	private readonly native: NativeQueueInstance<T>;
 
 	constructor(options?: PriorityQueueOptions<T>) {
 		super(options);
-		this.comparator = options?.comparator ?? this.defaultComparator;
+		const { NativePriorityQueue } = getQueueNative();
+		this.native = new NativePriorityQueue<T>(options?.comparator);
 	}
 
 	override offer(element: T): boolean {
@@ -35,12 +33,10 @@ export class PriorityQueue<T> extends AbstractQueue<T> implements Queue<T> {
 				"offer",
 				"priority queue element",
 				element,
-				this.heap.length
+				this.native.size()
 			)
 		);
-		this.heap.push(element);
-		this.siftUp(this.heap.length - 1);
-		return true;
+		return this.native.offer(element);
 	}
 
 	override dequeue(): T | undefined {
@@ -48,76 +44,50 @@ export class PriorityQueue<T> extends AbstractQueue<T> implements Queue<T> {
 	}
 
 	override poll(): T | undefined {
-		if (this.heap.length === 0) {
-			return;
-		}
-
-		const root = this.heap[0];
-		const last = this.heap.pop();
-
-		if (this.heap.length > 0 && last !== undefined) {
-			this.heap[0] = last;
-			this.siftDown(0);
-		}
-
-		if (this.heap.length === 0) {
+		const value = this.native.poll();
+		if (this.native.isEmpty()) {
 			this.resetTypeInference();
 		}
-
-		return root;
+		return value;
 	}
 
 	override element(): T {
-		const value = this.peek();
-		if (value === undefined) {
+		if (this.native.isEmpty()) {
 			throw new CollectionEmptyError("element", {
 				collectionType: "PriorityQueue",
 				operation: "element",
 			});
 		}
-		return value;
+		return this.native.peek() as T;
 	}
 
 	override peek(): T | undefined {
-		return this.heap[0];
+		return this.native.peek();
 	}
 
 	override size(): number {
-		return this.heap.length;
+		return this.native.size();
 	}
 
 	override clear(): void {
-		this.heap.length = 0;
+		this.native.clear();
 		this.resetTypeInference();
 	}
 
 	override contains(element: T): boolean {
-		return this.heap.includes(element);
+		return this.native.contains(element);
 	}
 
 	override remove(element: T): boolean {
-		const index = this.heap.indexOf(element);
-
-		if (index === -1) {
-			return false;
-		}
-
-		const last = this.heap.pop();
-
-		if (last !== undefined && index < this.heap.length) {
-			this.heap[index] = last;
-			this.restoreHeap(index);
-		}
-
-		if (this.heap.length === 0) {
+		const removed = this.native.remove(element);
+		if (removed && this.native.isEmpty()) {
 			this.resetTypeInference();
 		}
-
-		return true;
+		return removed;
 	}
 
 	override iterator(): Iterator<T> {
-		const snapshot = this.toArray();
+		const snapshot = this.native.toArray();
 		let index = 0;
 
 		return {
@@ -136,92 +106,6 @@ export class PriorityQueue<T> extends AbstractQueue<T> implements Queue<T> {
 	}
 
 	override toArray(): T[] {
-		return [...this.heap].sort((a, b) => this.comparator(a, b));
+		return this.native.toArray();
 	}
-
-	private restoreHeap(index: number): void {
-		if (index > 0) {
-			const parent = this.parentIndex(index);
-			if (this.comparator(this.valueAt(index), this.valueAt(parent)) < 0) {
-				this.siftUp(index);
-				return;
-			}
-		}
-
-		this.siftDown(index);
-	}
-
-	private siftUp(startIndex: number): void {
-		let index = startIndex;
-
-		while (index > 0) {
-			const parent = this.parentIndex(index);
-			if (this.comparator(this.valueAt(index), this.valueAt(parent)) >= 0) {
-				break;
-			}
-			this.swap(index, parent);
-			index = parent;
-		}
-	}
-
-	private siftDown(startIndex: number): void {
-		let index = startIndex;
-
-		while (true) {
-			const left = this.leftChildIndex(index);
-			const right = this.rightChildIndex(index);
-			let smallest = index;
-
-			if (
-				left < this.heap.length &&
-				this.comparator(this.valueAt(left), this.valueAt(smallest)) < 0
-			) {
-				smallest = left;
-			}
-
-			if (
-				right < this.heap.length &&
-				this.comparator(this.valueAt(right), this.valueAt(smallest)) < 0
-			) {
-				smallest = right;
-			}
-
-			if (smallest === index) {
-				break;
-			}
-
-			this.swap(index, smallest);
-			index = smallest;
-		}
-	}
-
-	private swap(i: number, j: number): void {
-		const left = this.valueAt(i);
-		const right = this.valueAt(j);
-		this.heap[i] = right;
-		this.heap[j] = left;
-	}
-
-	private valueAt(index: number): T {
-		const value = this.heap[index];
-		if (value === undefined) {
-			throw new Error(`Heap corruption: invalid index ${index}`);
-		}
-		return value;
-	}
-
-	private parentIndex(index: number): number {
-		return Math.floor((index - 1) / 2);
-	}
-
-	private leftChildIndex(index: number): number {
-		return index * 2 + 1;
-	}
-
-	private rightChildIndex(index: number): number {
-		return index * 2 + 2;
-	}
-
-	private readonly defaultComparator = (a: T, b: T): number =>
-		compareComparableValues(a, b);
 }

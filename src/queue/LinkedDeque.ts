@@ -4,23 +4,19 @@ import {
 } from "../abstracts/AbstractDeque";
 import type { Deque } from "../interfaces/Deque";
 import type { Iterator } from "../interfaces/Iterator";
-import { LinkedList } from "../list/LinkedList";
+import { getQueueNative, type NativeDequeInstance } from "../native/queue";
 
 /**
- * A linked list-based Deque implementation.
- *
- * Supports O(1) insertion and removal at both ends.
- * Includes runtime type validation by default.
- *
- * @template T The type of elements in this deque
+ * A linked list-based Deque implementation backed by a native NAPI-RS doubly-linked arena.
+ * Supports O(1) insertion and removal at both ends with runtime type validation.
  */
 export class LinkedDeque<T> extends AbstractDeque<T> implements Deque<T> {
-	private readonly list: LinkedList<T>;
+	private readonly native: NativeDequeInstance<T>;
 
 	constructor(options?: TypeValidationOptions<T>) {
 		super(options);
-		// Deque handles validation itself; internal list is storage-only.
-		this.list = new LinkedList<T>({ strict: false });
+		const { NativeLinkedDeque } = getQueueNative();
+		this.native = new NativeLinkedDeque<T>();
 	}
 
 	override addFirst(element: T): void {
@@ -30,10 +26,10 @@ export class LinkedDeque<T> extends AbstractDeque<T> implements Deque<T> {
 				"addFirst",
 				"deque element at the front",
 				element,
-				this.size()
+				this.native.size()
 			)
 		);
-		this.list.addFirst(element);
+		this.native.addFirst(element);
 	}
 
 	override addLast(element: T): void {
@@ -43,10 +39,10 @@ export class LinkedDeque<T> extends AbstractDeque<T> implements Deque<T> {
 				"addLast",
 				"deque element at the back",
 				element,
-				this.size()
+				this.native.size()
 			)
 		);
-		this.list.addLast(element);
+		this.native.addLast(element);
 	}
 
 	override offerFirst(element: T): boolean {
@@ -60,89 +56,117 @@ export class LinkedDeque<T> extends AbstractDeque<T> implements Deque<T> {
 	}
 
 	override removeFirst(): T {
-		const value = this.list.removeFirst();
-
-		if (this.list.isEmpty()) {
+		const value = this.native.removeFirst();
+		if (this.native.isEmpty()) {
 			this.resetTypeInference();
 		}
-
 		return value;
 	}
 
 	override removeLast(): T {
-		const value = this.list.removeLast();
-
-		if (this.list.isEmpty()) {
+		const value = this.native.removeLast();
+		if (this.native.isEmpty()) {
 			this.resetTypeInference();
 		}
-
 		return value;
 	}
 
 	override pollFirst(): T | undefined {
-		if (this.list.isEmpty()) {
-			return;
+		const value = this.native.pollFirst();
+		if (this.native.isEmpty()) {
+			this.resetTypeInference();
 		}
-		return this.removeFirst();
+		return value;
 	}
 
 	override pollLast(): T | undefined {
-		if (this.list.isEmpty()) {
-			return;
+		const value = this.native.pollLast();
+		if (this.native.isEmpty()) {
+			this.resetTypeInference();
 		}
-		return this.removeLast();
+		return value;
 	}
 
 	override getFirst(): T {
-		return this.list.getFirst();
+		return this.native.getFirst();
 	}
 
 	override getLast(): T {
-		return this.list.getLast();
+		return this.native.getLast();
 	}
 
 	override peekFirst(): T | undefined {
-		if (this.list.isEmpty()) {
-			return;
-		}
-		return this.list.getFirst();
+		return this.native.peekFirst();
 	}
 
 	override peekLast(): T | undefined {
-		if (this.list.isEmpty()) {
-			return;
-		}
-		return this.list.getLast();
+		return this.native.peekLast();
 	}
 
 	override size(): number {
-		return this.list.size();
+		return this.native.size();
 	}
 
 	override clear(): void {
-		this.list.clear();
+		this.native.clear();
 		this.resetTypeInference();
 	}
 
 	override contains(element: T): boolean {
-		return this.list.contains(element);
+		return this.native.contains(element);
 	}
 
 	override remove(element: T): boolean {
-		const removed = this.list.remove(element);
-
-		if (this.list.isEmpty()) {
+		const removed = this.native.remove(element);
+		if (this.native.isEmpty()) {
 			this.resetTypeInference();
 		}
+		return removed;
+	}
 
+	override removeLastOccurrence(element: T): boolean {
+		const removed = this.native.removeLastOccurrence(element);
+		if (removed && this.native.isEmpty()) {
+			this.resetTypeInference();
+		}
 		return removed;
 	}
 
 	override iterator(): Iterator<T> {
-		return this.list.iterator();
+		const snapshot = this.native.toArray();
+		let index = 0;
+
+		return {
+			hasNext: () => index < snapshot.length,
+			next: () => {
+				if (index >= snapshot.length) {
+					throw new Error("No more elements");
+				}
+				return snapshot[index++] as T;
+			},
+		};
+	}
+
+	override descendingIterator(): Iterator<T> {
+		const snapshot = this.native.descendingToArray();
+		let index = 0;
+
+		return {
+			hasNext: () => index < snapshot.length,
+			next: () => {
+				if (index >= snapshot.length) {
+					throw new Error("No more elements");
+				}
+				const value = snapshot[index++];
+				if (value === undefined) {
+					throw new Error("No more elements");
+				}
+				return value;
+			},
+		};
 	}
 
 	override toArray(): T[] {
-		return this.list.toArray();
+		return this.native.toArray();
 	}
 }
